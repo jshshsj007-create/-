@@ -42,7 +42,7 @@ process.env.GROQ_API_KEY = KEY;
 const sent = [];
 let mode = 'ok';
 globalThis.fetch = async (url, init) => {
-  sent.push({ url: String(url), auth: init.headers.authorization, form: init.body });
+  sent.push({ url: String(url), auth: init.headers?.authorization, hdr: init.headers || {}, method: init.method || 'GET', form: init.body });
   if (mode === 'fail') return new Response(JSON.stringify({ error: { message: `bad key ${KEY}` } }), { status: 401 });
   return new Response(JSON.stringify({ text: 'قل هو الله أحد' }), { status: 200 });
 };
@@ -81,6 +81,22 @@ delete process.env.GROQ_API_KEY; process.env.OPENAI_API_KEY = 'sk-openai-xyz';
 r = await call({ op: 'asr', token: fahd, audio: wav() });
 check('OpenAI بديلًا إن لم يوجد مفتاح Groq', r.status === 200 && sent.at(-1).url.includes('api.openai.com') && sent.at(-1).form.get('model') === 'whisper-1');
 delete process.env.OPENAI_API_KEY; process.env.GROQ_API_KEY = KEY;
+
+// الخادم الخاص بنموذج القرآن: له الأولوية على الخدمات العامّة
+process.env.ASR_URL = 'https://x-faid.hf.space/'; process.env.ASR_TOKEN = 'svc-secret-9'; process.env.GROQ_API_KEY = KEY;
+const n1 = sent.length;
+r = await call({ op: 'asr', token: fahd, audio: wav() });
+const sv = sent[n1];
+check('ASR_URL له الأولوية على Groq، ويُنادى /transcribe', r.status === 200 && sv && sv.url === 'https://x-faid.hf.space/transcribe', JSON.stringify(sent.slice(n1).map((x) => x.url)));
+check('بالسرّ في ترويسةٍ مخصّصة وجسمٍ خام (لا مفتاح Groq)', sv.hdr['x-asr-token'] === 'svc-secret-9' && !JSON.stringify(sv.hdr).includes(KEY) && Buffer.isBuffer(Buffer.from(sv.form)) && sv.hdr['content-type'] === 'audio/wav');
+r = await call({ op: 'asr_info', token: fahd });
+await new Promise((res) => setTimeout(res, 20));
+check('asr_info يوقظ الخادم النائم بنداءٍ على الجذر', sent.some((x) => x.url === 'https://x-faid.hf.space/' && x.method === 'GET'));
+mode = 'fail';
+r = await call({ op: 'asr', token: fahd, audio: wav() });
+check('فشل الخادم الخاص: ٥٠٢ ولا يخرج السرّ', r.status === 502 && !JSON.stringify(r.body).includes('svc-secret-9'));
+mode = 'ok';
+delete process.env.ASR_URL; delete process.env.ASR_TOKEN;
 
 // حدّ الاستعمال
 let last = 0;

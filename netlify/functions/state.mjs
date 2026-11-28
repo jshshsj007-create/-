@@ -19,7 +19,7 @@ import { loginBlocked, noteFail, clearFails, recordLogin } from '../../src/login
 import { countVisit, dayKey } from '../../src/visits.js';
 import { managedIds, enteredIds, paidIds, payerOf, manages, enters, tripsSeen, tripsKept } from '../../src/tripaccess.js';
 import { dailySeen, dailyKept } from '../../src/dailyaccess.js';
-import { asrConfig, transcribe as asrTranscribe, validWav, asrThrottled, ASR_MAX_B64 } from '../lib/asr.mjs';
+import { asrConfig, transcribe as asrTranscribe, wake as asrWake, validWav, asrThrottled, ASR_MAX_B64 } from '../lib/asr.mjs';
 import { studentOfUser } from '../../src/khayr.js';
 import { moneyChanged, moneyRows, moneyMissing, moneySum, blindMoney, restoreMoney, PART_MONEY } from '../../src/money.js';
 import { vapid, saveSub, dropSub, subsOf, whoHasPush, notifyNewNotices } from '../lib/push.mjs';
@@ -1571,7 +1571,7 @@ export default async (req) => {
     const mine = Boolean(studentOfUser((doc.data?.khayr?.students) || [], me.id)) || allowed(me, 'خيركم');
     if (!mine) return json({ error: 'forbidden' }, 403);
     const cfg = asrConfig();
-    if (op === 'asr_info') return json({ ok: true, enabled: Boolean(cfg) });
+    if (op === 'asr_info') { asrWake(cfg); return json({ ok: true, enabled: Boolean(cfg) }); }
     if (!cfg) return json({ error: 'asr_off' }, 503);
     const b64 = String(body.audio || '');
     if (!b64 || b64.length > ASR_MAX_B64) return json({ error: 'bad_audio' }, 400);
