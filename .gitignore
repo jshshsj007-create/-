@@ -3,3 +3,4 @@ dist/
 tests/build/
 tests/.stubs/
 public/pdf.worker.min.mjs
+__pycache__/
