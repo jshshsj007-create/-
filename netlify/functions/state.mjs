@@ -19,6 +19,8 @@ import { loginBlocked, noteFail, clearFails, recordLogin } from '../../src/login
 import { countVisit, dayKey } from '../../src/visits.js';
 import { managedIds, enteredIds, paidIds, payerOf, manages, enters, tripsSeen, tripsKept } from '../../src/tripaccess.js';
 import { dailySeen, dailyKept } from '../../src/dailyaccess.js';
+import { asrConfig, transcribe as asrTranscribe, validWav, asrThrottled, ASR_MAX_B64 } from '../lib/asr.mjs';
+import { studentOfUser } from '../../src/khayr.js';
 import { moneyChanged, moneyRows, moneyMissing, moneySum, blindMoney, restoreMoney, PART_MONEY } from '../../src/money.js';
 import { vapid, saveSub, dropSub, subsOf, whoHasPush, notifyNewNotices } from '../lib/push.mjs';
 import { TRASH_DAYS } from '../../src/trash.js';
@@ -1561,6 +1563,29 @@ export default async (req) => {
   /* ----------------------------- إشعار الجوّال ----------------------------- */
 
   /** المفتاح العامّ وحده يخرج إلى المتصفح — والخاصُّ لا يغادر المخزن. */
+  /**
+   * التعرّف على صوت التسميع اليومي: لمن له شاشة التسميع (مربوطٌ بطالب في خيركم) أو صاحب صلاحيتها.
+   * المفتاح من بيئة Netlify فلا يمرّ بالمتصفح، ويُنكر الخادم ما ليس WAV سليمًا حتى لا يُدفع ثمن مقطعٍ فاسد.
+   */
+  if (op === 'asr_info' || op === 'asr') {
+    const mine = Boolean(studentOfUser((doc.data?.khayr?.students) || [], me.id)) || allowed(me, 'خيركم');
+    if (!mine) return json({ error: 'forbidden' }, 403);
+    const cfg = asrConfig();
+    if (op === 'asr_info') return json({ ok: true, enabled: Boolean(cfg) });
+    if (!cfg) return json({ error: 'asr_off' }, 503);
+    const b64 = String(body.audio || '');
+    if (!b64 || b64.length > ASR_MAX_B64) return json({ error: 'bad_audio' }, 400);
+    const bytes = Buffer.from(b64, 'base64');
+    if (!validWav(bytes)) return json({ error: 'bad_audio' }, 400);
+    if (asrThrottled(me.id)) return json({ error: 'slow_down' }, 429);
+    try {
+      return json({ ok: true, text: await asrTranscribe(cfg, bytes) });
+    } catch (e) {
+      // لا نُرجع نصَّ الخطأ: قد يحمل ما لا نريده يصل المتصفح
+      return json({ error: 'asr_failed', status: e?.status || 0 }, 502);
+    }
+  }
+
   if (op === 'push_key') {
     const keys = await vapid(store());
     return json({ ok: true, key: keys.publicKey });

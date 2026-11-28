@@ -13,7 +13,7 @@ import { Mic, MicOff, Check, RotateCcw, Volume2, Eye, ChevronLeft } from 'lucide
 import { SURAHS } from './khayr.js';
 import { wordsOf, advance, locateStart } from './tasmee.js';
 import { say as adad } from './adad.js';
-import { createEngine, createSegmenter, resample, openMic, modelCached, MODEL_MB } from './accurate.js';
+import { createSegmenter, resample, openMic, wavBase64 } from './mic.js';
 
 const SR = typeof window !== 'undefined' ? (window.SpeechRecognition || window.webkitSpeechRecognition) : null;
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
@@ -24,7 +24,7 @@ const dayText = (ts) => {
   try { return new Date(ts).toLocaleDateString('ar-SA-u-nu-latn', { day: 'numeric', month: 'short' }); } catch { return ''; }
 };
 
-export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = '/quran.json', test = null }) {
+export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = '/quran.json', test = null, asr = null }) {
   const [quran, setQuran] = useState(test?.quran || null);
   const [loadErr, setLoadErr] = useState('');
   const [surah, setSurah] = useState(112);
@@ -47,7 +47,8 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
   // طريقة السمع: «سريع» تعرّف الجوال المدمج، و«دقيق» نموذجٌ قرآني على الجهاز (src/accurate.js) لا يكمّل الآية من عنده
   const [engine, setEngineState] = useState(() => { try { const v = localStorage.getItem('faidTasmeeEngine'); if (v) return v; } catch { /* بلا تخزين */ } return typeof Worker !== 'undefined' && navigator.mediaDevices ? 'accurate' : 'fast'; });
   const setEngine = (v) => { setEngineState(v); try { localStorage.setItem('faidTasmeeEngine', v); } catch { /* بلا تخزين */ } };
-  const [model, setModel] = useState({ state: 'idle', pct: 0 });
+  // هل خدمة التعرّف على الخادم مفعّلة (مفتاحها في Netlify)؟ null = لم نعرف بعد. بلا خدمةٍ يبقى «سريع» وحده
+  const [asrOn, setAsrOn] = useState(null);
   const [busy, setBusy] = useState(false);
   const [lvl, setLvl] = useState(0);                    // مؤشّر الصوت: يرى الطالب أن الجوال يسمعه فلا يظنّه ساكتًا
   const [timing, setTiming] = useState(null);            // { ms, secs } آخر تحليل
@@ -78,29 +79,23 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
     try { r.rec?.abort(); } catch { /* مغلقٌ أصلًا */ }
     try { r.closeMic?.(); } catch { /* مغلق */ }
     try { r.ctx?.close?.(); } catch { /* مغلق */ }
-    r.eng?.terminate();
   }, []);
 
-  const getEngine = () => { if (!R.current.eng) R.current.eng = createEngine(); return R.current.eng; };
-  /** تنزيل النموذج (مرة واحدة) أو تحميله من ذاكرة المتصفح. يُستدعى من نقرة الطالب أو تلقائيًا إن نُزّل سابقًا. */
-  const ensureModel = async () => {
-    setMsg('');
-    setModel((m) => (m.state === 'ready' ? m : { state: 'loading', pct: 0 }));
-    try {
-      await getEngine().load((f) => setModel({ state: 'loading', pct: Math.round(f * 100) }));
-      setModel({ state: 'ready', pct: 100 });
-    } catch {
-      setModel({ state: 'error', pct: 0 });
-      setMsg('تعذّر تحميل نموذج القرآن. تأكد من الإنترنت وأعد المحاولة، أو اختر «سريع».');
-    }
-  };
+  useEffect(() => {
+    if (!asr) { setAsrOn(false); return undefined; }
+    let dead = false;
+    asr.check().then((x) => { if (!dead) setAsrOn(Boolean(x?.ok && x.body?.enabled)); });
+    return () => { dead = true; };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     if (phase !== 'listen' || R.current.engine !== 'accurate') return undefined;
     const t = setInterval(() => setLvl(R.current.lvl), 120);
     return () => clearInterval(t);
   }, [phase]);
-  useEffect(() => { if (engine === 'accurate' && model.state === 'idle' && modelCached()) ensureModel(); }, [engine]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // «دقيق» لا يُستعمل إلا والخدمة مفعّلة؛ ومن لم يختر بعدُ يأخذ الأدقّ المتاح
+  const useServer = asrOn === true && engine !== 'fast';
   const count = quran?.s?.[surah - 1]?.length || 0;
 
   /** نبرةٌ قصيرة + اهتزاز: تصل حتى لو جهازه بلا صوتٍ عربي للنطق أو كتم النطق، فلا يضيع «أعد». */
@@ -193,7 +188,7 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
   const handleAcc = (text, ms, secs, solid = true) => {
     const r = R.current;
     setTiming({ ms, secs });
-    // سرعة جهازه: إن احتاج التحليل أكثر من مرةٍ وثلثٍ مدّةَ الكلام في مقطعين متتاليين فجوالُه بطيءٌ على «دقيق»
+    // سرعة الرد: إن احتاج أكثر من مرةٍ وثلثٍ مدّةَ الكلام في مقطعين متتاليين فالاتصال بطيء
     r.rt = [...r.rt.slice(-3), ms / (secs * 1000)];
     if (r.rt.length >= 2 && r.rt.reduce((a, b) => a + b, 0) / r.rt.length > 1.3) setSlow(true);
     if (!r.active) return;
@@ -221,9 +216,22 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
     try {
       const x = resample(item.audio, r.ctx.sampleRate);
       const secs = x.length / 16000;
-      const out = await getEngine().transcribe(x);
-      if (item.epoch === r.epoch) handleAcc(out.text, out.ms, secs, item.solid);
-    } catch { setMsg('تعذّر تحليل المقطع. أعد المحاولة.'); }
+      const t0 = Date.now();
+      const res = await asr.run(wavBase64(x));
+      const ms = Date.now() - t0;
+      if (res.status === 503) {
+        setAsrOn(false); setMsg('خدمة «دقيق» غير مفعّلة. استعمل «سريع».'); finish(false);
+      } else if (res.status === 429) {
+        setMsg('أبطئ قليلًا بين المقاطع.');
+      } else if (!res.ok) {
+        r.fails = (r.fails || 0) + 1;
+        setMsg(r.fails >= 3 ? 'الخدمة لا تستجيب. تأكد من الإنترنت أو استعمل «سريع».' : 'تعذّر تحليل المقطع، أعد قراءته.');
+      } else {
+        r.fails = 0; setMsg('');
+        const text = String(res.body?.text || '').trim();
+        if (text && item.epoch === r.epoch) handleAcc(text, ms, secs, item.solid);
+      }
+    } catch { setMsg('تعذّر تحليل المقطع، أعد قراءته.'); }
     r.processing = false;
     pump();
   };
@@ -298,11 +306,10 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
   const begin = () => {
     const E = auto ? wordsOf(quran, surah, 1, count) : wordsOf(quran, surah, from, to);
     if (!E.length) { setMsg('اختر مدًى صحيحًا من السورة.'); return; }
-    const acc = engine === 'accurate';
-    if (!acc && !SR && !test?.makeRec) { setMsg('هذا المتصفح لا يدعم التعرّف على الكلام. جرّب Chrome على أندرويد، أو Safari على آيفون حديث، أو اختر «دقيق».'); return; }
-    if (acc && model.state !== 'ready') { setMsg('نموذج القرآن لم يجهز بعد.'); return; }
+    const acc = useServer;
+    if (!acc && !SR && !test?.makeRec) { setMsg('هذا المتصفح لا يدعم التعرّف على الكلام. جرّب Chrome على أندرويد، أو Safari على آيفون حديث.'); return; }
     const r = R.current;
-    Object.assign(r, { words: E, base: 0, cursor: 0, repeats: 0, hints: 0, startedAt: Date.now(), level, practice, speak, surah, from, to, active: true, engine, auto, located: !auto, start: 0, epoch: 0, queue: [], muted: false, log: [], seen: { idx: -1, n: 0 } });
+    Object.assign(r, { words: E, base: 0, cursor: 0, repeats: 0, hints: 0, startedAt: Date.now(), level, practice, speak, surah, from, to, active: true, engine: acc ? 'accurate' : 'fast', fails: 0, auto, located: !auto, start: 0, epoch: 0, queue: [], muted: false, log: [], seen: { idx: -1, n: 0 } });
     setWords(E); setStart(0); setDoneWords(0); setCursor(0); setBad(-1); setReveal([]); setHeard(''); setRepeats(0); setHints(0); setMsg('');
     // من نقرة الطالب: وحدها تُفتح فيها الصوتيات على الجوال، فنهيّئ النبرة والنطق هنا لا عند أول «أعد»
     try {
@@ -398,20 +405,22 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
             )}
           <div className="text-[11px] text-slate-400">في السورة {count} آية.</div>
 
-          <div>
-            <span className="text-xs text-slate-500">طريقة السمع</span>
-            <div className="flex gap-2 mt-1">
-              {[['fast', 'سريع'], ['accurate', 'دقيق']].map(([k, l]) => (
-                <button key={k} type="button" data-testid={`daily-engine-${k}`} onClick={() => setEngine(k)}
-                  className={`flex-1 px-3 py-2 rounded-xl text-sm font-semibold border ${engine === k ? 'bg-brand-600 text-white border-brand-600' : 'border-slate-200 text-slate-600'}`}>{l}</button>
-              ))}
+          {asrOn === true && (
+            <div>
+              <span className="text-xs text-slate-500">طريقة السمع</span>
+              <div className="flex gap-2 mt-1">
+                {[['fast', 'سريع'], ['accurate', 'دقيق']].map(([k, l]) => (
+                  <button key={k} type="button" data-testid={`daily-engine-${k}`} onClick={() => setEngine(k)}
+                    className={`flex-1 px-3 py-2 rounded-xl text-sm font-semibold border ${(k === 'fast') === !useServer ? 'bg-brand-600 text-white border-brand-600' : 'border-slate-200 text-slate-600'}`}>{l}</button>
+                ))}
+              </div>
+              <div className="text-[11px] text-slate-400 mt-1 leading-5">
+                {useServer
+                  ? '«دقيق» يرسل صوتك إلى خدمة تعرّفٍ على الإنترنت تكتب ما قلتَ فعلًا، فيكشف الكلمة الناقصة والمبدَّلة والآية المتروكة. يأتي الحكم بعد أن تقف ثانيةً تقريبًا، ويحتاج إنترنت.'
+                  : '«سريع» يستعمل تعرّف الجوال المدمج: فوريّ، لكنه يكمّل الآية المشهورة من عنده فقد يفوته الخطأ.'}
+              </div>
             </div>
-            <div className="text-[11px] text-slate-400 mt-1 leading-5">
-              {engine === 'fast'
-                ? '«سريع» يستعمل تعرّف الجوال المدمج: فوريّ، لكنه يكمّل الآية المشهورة من عنده فقد يفوته الخطأ.'
-                : `«دقيق» نموذجٌ للقرآن يشتغل على جوالك ويكتب ما قلتَ فعلًا، فيكشف الكلمة الناقصة والمبدَّلة والآية المتروكة. يُنزَّل مرة واحدة (نحو ${MODEL_MB} ميغا، يُستحسن بالواي فاي). اقرأ ثم قف قليلًا ليُحلَّل ما قلت.`}
-            </div>
-          </div>
+          )}
 
           <div>
             <span className="text-xs text-slate-500">الصرامة</span>
@@ -428,17 +437,9 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
           <label className="flex items-center gap-2 text-sm text-slate-600"><input data-testid="daily-practice" type="checkbox" checked={practice} onChange={(e) => setPractice(e.target.checked)} /> تجربة: بلا حفظ (لتعرف كيف يسمعك الجهاز)</label>
 
           {msg && <div className="text-red-600 text-sm">{msg}</div>}
-          {engine === 'accurate' && model.state !== 'ready' ? (
-            <button data-testid="daily-model" disabled={model.state === 'loading'} onClick={ensureModel}
-              className="w-full bg-brand-600 disabled:opacity-60 text-white font-bold rounded-xl py-3 relative overflow-hidden">
-              {model.state === 'loading' && <span className="absolute inset-y-0 right-0 bg-brand-700/60" style={{ width: `${model.pct}%` }} />}
-              <span className="relative">{model.state === 'loading' ? `جاري تجهيز النموذج… ${model.pct}٪` : `نزّل نموذج القرآن (نحو ${MODEL_MB} ميغا، مرة واحدة)`}</span>
-            </button>
-          ) : (
-            <button data-testid="daily-start" onClick={begin} className="w-full bg-brand-600 text-white font-bold rounded-xl py-3 flex items-center justify-center gap-2"><Mic size={18} /> ابدأ التسميع</button>
-          )}
+          <button data-testid="daily-start" disabled={asrOn === null} onClick={begin} className="w-full bg-brand-600 disabled:opacity-60 text-white font-bold rounded-xl py-3 flex items-center justify-center gap-2"><Mic size={18} /> ابدأ التسميع</button>
           <div className="text-[11px] text-slate-400 leading-5">
-            يكشف الكلمة الناقصة والمبدَّلة والآية المتروكة. ولا يحكم على التجويد (المدود والغنة والمخارج)، فيبقى للشيخ. ولا يحفظ التطبيق صوتك، تُحفظ النتيجة فقط. {engine === 'accurate' ? 'وفي «دقيق» يُحلَّل الصوت داخل جوالك ولا يخرج منه (النموذج: Tarteel AI، رخصة Apache-2.0).' : 'وفي «سريع» يحوّل متصفحُك الصوتَ إلى نصٍّ عبر خدمة التعرّف التي يستعملها جهازك.'}
+            يكشف الكلمة الناقصة والمبدَّلة والآية المتروكة. ولا يحكم على التجويد (المدود والغنة والمخارج)، فيبقى للشيخ. ولا يحفظ التطبيق صوتك، تُحفظ النتيجة فقط. {useServer ? 'وفي «دقيق» يُرسل مقطع الصوت إلى خدمة تعرّفٍ خارجية عبر خادم الفريق لتحويله إلى نصّ، ولا يُحفظ عندنا.' : 'وفي «سريع» يحوّل متصفحُك الصوتَ إلى نصٍّ عبر خدمة التعرّف التي يستعملها جهازك.'}
           </div>
         </div>
       )}
@@ -452,18 +453,18 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
             <div className="text-xs text-slate-400" data-testid="daily-progress">{waiting ? 'اقرأ من أي آية' : `${cursor - start} من ${adad(span, WORD)}`}</div>
           </div>
           <div className="h-2 rounded-full bg-slate-100 overflow-hidden mb-3"><div className="h-full bg-brand-600 transition-all" style={{ width: `${pct}%` }} /></div>
-          {engine === 'accurate' && (
+          {R.current.engine === 'accurate' && (
             <div className="mb-3" data-testid="daily-meter">
               <div className="h-1.5 rounded-full bg-slate-100 overflow-hidden"><div className="h-full bg-red-400 transition-all duration-100" style={{ width: `${Math.min(100, Math.round(lvl * 500))}%` }} /></div>
               <div className="text-[11px] text-slate-400 mt-1 flex justify-between">
                 <span>{busy ? 'أحلّل ما قلت…' : 'يسمعك'}</span>
-                {timing && <span data-testid="daily-timing">آخر تحليل: {(timing.ms / 1000).toFixed(1)} ث لكلامٍ {timing.secs.toFixed(1)} ث</span>}
+                {timing && <span data-testid="daily-timing">آخر ردّ: {(timing.ms / 1000).toFixed(1)} ث لكلامٍ {timing.secs.toFixed(1)} ث</span>}
               </div>
             </div>
           )}
-          {slow && engine === 'accurate' && (
+          {slow && R.current.engine === 'accurate' && (
             <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 mb-3 text-xs text-amber-800 leading-5" data-testid="daily-slow">
-              التحليل يتأخّر على جوالك. اقرأ بمقاطع أقصر وقف بينها، أو ارجع واختر «سريع».
+              الرد يتأخّر. تأكد من الإنترنت، أو ارجع واختر «سريع».
             </div>
           )}
 

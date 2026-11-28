@@ -1,9 +1,9 @@
 /**
- * السمع الدقيق: الدوال الخالصة فقط (التقطيع وتغيير التردّد). النموذج نفسه يُفحص في المتصفح لا هنا.
+ * التقاط الصوت: الدوال الخالصة (التقطيع وتغيير التردّد وترميز WAV).
  * التقطيع يقرّر متى نرسل للنموذج: قطعٌ مبكّر يشطر الكلمة، ومتأخّرٌ يؤخّر «أعد» ثوانيَ.
  */
 import assert from 'node:assert/strict';
-import { resample, createSegmenter } from '../src/accurate.js';
+import { resample, createSegmenter, wavBase64 } from '../src/mic.js';
 
 let passed = 0;
 const test = (name, fn) => { fn(); passed++; console.log('  ✓ ' + name); };
@@ -89,4 +89,19 @@ test('رمي ما قيل أثناء نطق «أعد» (flush(false)) لا يُن
   assert.equal(got.length, 0);
 });
 
-console.log(`\n✅ ${passed} اختبارًا للسمع الدقيق\n`);
+test('WAV: رأسٌ سليم وطولٌ صحيح وقيمٌ بـ16 بت', () => {
+  const x = Float32Array.from({ length: 1600 }, (_, i) => Math.sin(i / 10) * 0.5);
+  const b = Buffer.from(wavBase64(x), 'base64');
+  assert.equal(b.length, 44 + 3200);
+  assert.equal(b.toString('latin1', 0, 4), 'RIFF');
+  assert.equal(b.toString('latin1', 8, 12), 'WAVE');
+  assert.equal(b.readUInt32LE(24), 16000);
+  assert.equal(b.readUInt16LE(22), 1);
+  assert.equal(b.readUInt32LE(40), 3200);
+  const mid = b.readInt16LE(44 + 2 * 157);
+  assert.ok(Math.abs(mid / 32767 - Math.sin(157 / 10) * 0.5) < 1e-3);
+  // وصمتٌ طويل لا يكسر الترميز (حدّ المقاطع الكبيرة)
+  assert.ok(wavBase64(new Float32Array(16000 * 12)).length > 500000);
+});
+
+console.log(`\n✅ ${passed} اختبارًا لالتقاط الصوت\n`);

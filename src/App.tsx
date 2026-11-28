@@ -9298,7 +9298,11 @@ export default function App() {
         {view === 'daily' && myDailyStudent && (
           <DailyTasmee
             sessions={(data.daily?.sessions || []).filter((x) => x.userId === currentUser?.id)}
-            onSave={addDaily} onBack={() => goto('home')} />
+            onSave={addDaily} onBack={() => goto('home')}
+            asr={{
+              check: () => api('asr_info', { token: sess.current.token }),
+              run: (audio: string) => api('asr', { token: sess.current.token, audio }),
+            }} />
         )}
 
         {view === 'khayrMe' && myKhayrStudent && (() => {

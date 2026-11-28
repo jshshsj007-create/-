@@ -23,7 +23,7 @@ const API = '/api/state';
  */
 export const TIMEOUT = 25000;
 export const TIMEOUT_FAST = 12000;
-const SLOW = new Set(['push', 'init', 'snapshot_restore', 'backup_now', 'money', 'ledger', 'img_put']);
+const SLOW = new Set(['push', 'init', 'snapshot_restore', 'backup_now', 'money', 'ledger', 'img_put', 'asr']);
 
 /**
  * نداء واحد للخادم. ما يرمي استثناء: يرجّع status = 0 لو الشبكة فاصلة أو

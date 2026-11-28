@@ -11,6 +11,7 @@ npx --yes esbuild@0.25.0 netlify/functions/state.mjs --bundle --platform=node --
   --outfile=tests/build/state.bundle.mjs --alias:@netlify/blobs=./tests/mock-blobs.mjs \
   --external:web-push --log-level=warning
 node tests/tripserver.test.mjs
+node tests/asrserver.test.mjs
 rm -rf "$STUB" tests/build
 mkdir -p "$STUB/react" "$STUB/lucide-react" tests/build
 
@@ -57,7 +58,7 @@ node tests/auth.test.mjs
 node tests/quick.test.mjs
 node tests/club.test.mjs
 node tests/wudu.test.mjs
-node tests/accurate.test.mjs
+node tests/mic.test.mjs
 node tests/tasmee.test.mjs
 node tests/dailyaccess.test.mjs
 node tests/faid.test.mjs
