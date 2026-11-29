@@ -11,7 +11,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Mic, MicOff, Check, RotateCcw, Volume2, Eye, ChevronLeft } from 'lucide-react';
 import { SURAHS } from './khayr.js';
-import { wordsOf, advance, locateStart } from './tasmee.js';
+import { wordsOf, advance, locateStart, looksLikeNoise } from './tasmee.js';
 import { say as adad } from './adad.js';
 import { createSegmenter, resample, openMic, wavBase64 } from './mic.js';
 
@@ -194,6 +194,8 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
     if (!r.active) return;
     setHeard(text.trim().split(/\s+/).slice(-14).join(' '));
     if (!tryLocate(text, true)) { setMsg('ما عرفتُ من أين بدأت. اقرأ ثلاث كلماتٍ فأكثر من السورة.'); return; }
+    // سعلةٌ أو كلامُ من حوله أو هلوسةُ النموذج على ضجيج: ليست قراءةً فلا تُحسب خطأً
+    if (r.located !== false && looksLikeNoise(r.words, r.cursor, text)) return;
     const a = advance(r.words, r.cursor, text, { level: r.level, final: false, solid });
     if (r.log.length < 80) r.log.push({ t: Date.now() - r.startedAt, mode: 'acc', solid, secs: Math.round(secs * 10) / 10, ms, heard: text, base: r.cursor, cursor: a.cursor, bad: a.bad, rt: Math.round((ms / (secs * 1000)) * 100) / 100 });
     if (a.cursor > r.cursor) { r.cursor = a.cursor; setCursor(a.cursor); setBad(-1); }

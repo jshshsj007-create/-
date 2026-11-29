@@ -98,6 +98,19 @@ check('فشل الخادم الخاص: ٥٠٢ ولا يخرج السرّ', r.sta
 mode = 'ok';
 delete process.env.ASR_URL; delete process.env.ASR_TOKEN;
 
+// قيمٌ ملصوقةٌ بفراغ أو بالعربية
+process.env.ASR_URL = '  https://y-faid.hf.space/transcribe \n'; process.env.ASR_TOKEN = ' tok-abc \n'; delete process.env.GROQ_API_KEY;
+const n2 = sent.length;
+r = await call({ op: 'asr', token: fahd, audio: wav() });
+check('فراغٌ وسطرٌ جديد حول القيم يُقصّان، والعنوان بـ/transcribe لا يتكرّر', r.status === 200 && sent[n2].url === 'https://y-faid.hf.space/transcribe' && sent[n2].hdr['x-asr-token'] === 'tok-abc', JSON.stringify(sent[n2]?.url));
+process.env.ASR_TOKEN = 'كلمة-عربية';
+r = await call({ op: 'asr_info', token: fahd });
+check('سرٌّ بالعربية لا يصلح ترويسةً: غير مفعّل فيبقى «سريع»', r.body.enabled === false);
+process.env.ASR_TOKEN = 'tok-abc'; process.env.ASR_URL = 'faid.hf.space';
+r = await call({ op: 'asr_info', token: fahd });
+check('عنوانٌ بلا https: غير مفعّل', r.body.enabled === false);
+delete process.env.ASR_URL; delete process.env.ASR_TOKEN; process.env.GROQ_API_KEY = KEY;
+
 // حدّ الاستعمال
 let last = 0;
 for (let i = 0; i < 60 && last !== 429; i++) last = (await call({ op: 'asr', token: fahd, audio: wav() })).status;

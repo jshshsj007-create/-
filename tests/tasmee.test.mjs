@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { norm, sim, wordsOf, judge, advance, locateStart, LEVELS } from '../src/tasmee.js';
+import { norm, sim, wordsOf, judge, advance, locateStart, looksLikeNoise, LEVELS } from '../src/tasmee.js';
 
 const quran = JSON.parse(fs.readFileSync(new URL('../public/quran.json', import.meta.url), 'utf8'));
 let passed = 0;
@@ -278,6 +278,17 @@ test('البداية من منتصف السورة: يُعرف الموضع من 
 test('لازمةٌ مكرّرة (الرحمن) لا يُحسم بها الموضع من ثلاث كلمات', () => {
   const E = words(55, 1, 78);
   assert.equal(locateStart(E, 'فباي الاء ربكما').ambiguous, true);
+});
+
+test('ضجيجٌ أو كلامٌ غريب قصير لا يُحسب خطأً، وكلمةٌ قريبةٌ من المتوقَّع تُحسب', () => {
+  const E = words(112, 1, 4);
+  assert.equal(looksLikeNoise(E, 4, 'شكرا'), true);
+  assert.equal(looksLikeNoise(E, 4, 'شكرا للمشاهده'), true);
+  assert.equal(looksLikeNoise(E, 4, ''), true);
+  assert.equal(looksLikeNoise(E, 4, 'الصمت'), false, 'قريبةٌ من «الصمد» تُحكم');
+  assert.equal(looksLikeNoise(E, 4, 'القمر'), true, 'بعيدةٌ جدًّا: لا نفرّق بينها وبين الضجيج، ويكشفها المقطع التالي (قفزٌ فوقها)');
+  assert.equal(looksLikeNoise(E, 4, 'صمد'), false);
+  assert.equal(looksLikeNoise(E, 4, 'الله احد لم يلد'), false, 'أكثر من كلمتين: قراءةٌ لا ضجيج');
 });
 
 test('الأداء: مقارنة نافذة كاملة بسرعة (أقل من ٣٠٠ م.ث)', () => {

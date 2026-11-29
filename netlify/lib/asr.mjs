@@ -13,17 +13,25 @@
 /** حدّ المقطع: ١٢ ثانية كحدٍّ أقصى من الواجهة (~٥١٢ ك.ب بـ base64) وهامشٌ فوقها. */
 export const ASR_MAX_B64 = 1_000_000;
 
+/**
+ * قيمٌ تُلصق من المتصفح كثيرًا ما يلحقها فراغٌ أو سطرٌ جديد، فتُقصّ. وما فيه حرفٌ غير ASCII (كلمةٌ كُتبت بالعربية مثلًا)
+ * لا يصلح ترويسةً HTTP: يُعدّ غير مضبوط فيرجع التسميع إلى «سريع» ولا يفشل كل مقطعٍ بخطأٍ غامض.
+ */
+const clean = (v) => {
+  const t = String(v ?? '').trim();
+  return /^[\x21-\x7e]+$/.test(t) ? t : '';
+};
+
 export const asrConfig = (env = process.env) => {
-  if (env.ASR_URL && env.ASR_TOKEN) {
-    const base = String(env.ASR_URL).replace(/\/+$/, '').replace(/\/transcribe$/, '');
-    return { provider: 'service', url: `${base}/transcribe`, base, key: env.ASR_TOKEN };
+  const url = clean(env.ASR_URL), token = clean(env.ASR_TOKEN);
+  if (/^https?:\/\//.test(url) && token) {
+    const base = url.replace(/\/+$/, '').replace(/\/transcribe$/, '');
+    return { provider: 'service', url: `${base}/transcribe`, base, key: token };
   }
-  if (env.GROQ_API_KEY) {
-    return { provider: 'groq', url: 'https://api.groq.com/openai/v1/audio/transcriptions', key: env.GROQ_API_KEY, model: env.ASR_MODEL || 'whisper-large-v3' };
-  }
-  if (env.OPENAI_API_KEY) {
-    return { provider: 'openai', url: 'https://api.openai.com/v1/audio/transcriptions', key: env.OPENAI_API_KEY, model: env.ASR_MODEL || 'whisper-1' };
-  }
+  const groq = clean(env.GROQ_API_KEY);
+  if (groq) return { provider: 'groq', url: 'https://api.groq.com/openai/v1/audio/transcriptions', key: groq, model: clean(env.ASR_MODEL) || 'whisper-large-v3' };
+  const openai = clean(env.OPENAI_API_KEY);
+  if (openai) return { provider: 'openai', url: 'https://api.openai.com/v1/audio/transcriptions', key: openai, model: clean(env.ASR_MODEL) || 'whisper-1' };
   return null;
 };
 

@@ -301,3 +301,16 @@ export const locateStart = (expected, heardText, minRun = 3) => {
   if (!found.length) return null;
   return { start: found[0], ambiguous: found.length > 1 };
 };
+
+/**
+ * مقطعٌ قصيرٌ لا يشبه شيئًا مما أمام المؤشّر (سعلةٌ، كلامُ من حوله، هلوسةُ النموذج على ضجيج): ليس خطأً في القراءة.
+ * فالحكم السريع (solid) يعدّ كلمةً مخالفة خطأً، فيقول «أعد» لطالبٍ ما قرأ شيئًا. نتجاهله إذا كان كلمتين فأقل
+ * ولا واحدةً منهما قريبةً (٠٫٥ فأكثر) من الكلمات الخمس القادمة.
+ */
+export const looksLikeNoise = (expected, cursor, heardText) => {
+  const H = norm(heardText).split(' ').filter(Boolean);
+  if (H.length > 2) return false;
+  if (!H.length) return true;
+  const E = expected.slice(cursor, cursor + 5).map((x) => (typeof x === 'string' ? x : x.w));
+  return !H.some((h) => E.some((e) => sim(dal(h), dal(e)) >= 0.5));
+};
