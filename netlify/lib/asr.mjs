@@ -42,8 +42,9 @@ export const wake = (cfg, fetchFn = fetch) => {
 
 export const transcribe = async (cfg, wavBytes, fetchFn = fetch) => {
   if (cfg.provider === 'service') {
+    // تسع ثوانٍ لا أكثر: مهلة دالة Netlify عشر، فالخادمُ النائم (يستيقظ في دقيقة) يفشل بنظافةٍ فيُعاد المقطع، لا بقطعٍ غامض
     // المقطع نفسه جسمًا خامًّا: بلا ترميز إضافيّ ولا ملفٍّ مؤقّت. والنموذج لا يأخذ prompt
-    const res = await fetchFn(cfg.url, { method: 'POST', headers: { 'x-asr-token': cfg.key, 'content-type': 'audio/wav' }, body: wavBytes, signal: AbortSignal.timeout(60000) });
+    const res = await fetchFn(cfg.url, { method: 'POST', headers: { 'x-asr-token': cfg.key, 'content-type': 'audio/wav' }, body: wavBytes, signal: AbortSignal.timeout(9000) });
     if (!res.ok) { const e = new Error(`asr_${res.status}`); e.status = res.status; throw e; }
     return String((await res.json())?.text || '').trim();
   }

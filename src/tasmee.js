@@ -37,7 +37,7 @@ export const norm = (s) => String(s ?? '')
  * (ثقيلةٌ على الأذن لا على المصحف: «الصمد» تُسمع «السمد» ولم يُخطئ الطالب في الأغلب.)
  */
 const CONFUSABLE = (() => {
-  const groups = ['سصث', 'تط', 'دض', 'ذزظ', 'قك', 'حهخ', 'عا', 'غخ'];
+  const groups = ['سصث', 'تط', 'دض', 'ذزظ', 'قك', 'حهخ', 'عا', 'غخ', 'لر'];   // لر: يسمعها النموذج متبادلةً مع القراءة السريعة («يلد» تُسمع «يرد»)
   const m = new Set();
   for (const g of groups) for (const a of g) for (const b of g) if (a !== b) m.add(a + b);
   return m;
@@ -52,7 +52,7 @@ const editDist = (a, b) => {
   for (let i = 1; i <= n; i++) {
     const cur = [i];
     for (let j = 1; j <= m; j++) {
-      const sub = a[i - 1] === b[j - 1] ? 0 : (CONFUSABLE.has(a[i - 1] + b[j - 1]) ? 0.5 : 1);
+      const sub = a[i - 1] === b[j - 1] ? 0 : (CONFUSABLE.has(a[i - 1] + b[j - 1]) ? 0.4 : 1);
       cur[j] = Math.min(prev[j - 1] + sub, prev[j] + 1, cur[j - 1] + 1);
     }
     prev = cur;
