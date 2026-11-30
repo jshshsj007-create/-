@@ -28,6 +28,9 @@ export const asrConfig = (env = process.env) => {
     const base = url.replace(/\/+$/, '').replace(/\/transcribe$/, '');
     return { provider: 'service', url: `${base}/transcribe`, base, key: token };
   }
+  // Gemini: يسمع الصوت مباشرةً. اختُبر يدويًّا فكتب ما قيل حرفيًّا بنقصه ولم يكمّل الآية. اسم النموذج قابلٌ للتغيير (ASR_MODEL)
+  const gemini = clean(env.GEMINI_API_KEY);
+  if (gemini) return { provider: 'gemini', key: gemini, model: clean(env.ASR_MODEL) || 'gemini-flash-latest' };
   const groq = clean(env.GROQ_API_KEY);
   if (groq) return { provider: 'groq', url: 'https://api.groq.com/openai/v1/audio/transcriptions', key: groq, model: clean(env.ASR_MODEL) || 'whisper-large-v3' };
   const openai = clean(env.OPENAI_API_KEY);
@@ -42,6 +45,18 @@ export const validWav = (bytes) => {
   return t(0, 'RIFF') && t(8, 'WAVE') && bytes[22] === 1 && bytes[24] === 0x80 && bytes[25] === 0x3e && bytes[34] === 16;
 };
 
+/**
+ * تعليمات نموذج Gemini: الوظيفة نسخٌ لا فهم. لو ترك لنفسه لأكمل الآية المشهورة وأخفى الخطأ الذي نبحث عنه،
+ * فنمنعه صراحةً، ولا نعطيه نصّ الآية المتوقَّع أبدًا.
+ */
+const GEMINI_RULES = [
+  'أنت أداة نسخٍ حرفيّ لتلاوة القرآن، لا مصحِّح ولا مفسِّر.',
+  'اكتب بالحروف العربية، بلا تشكيل، الكلمات التي قالها القارئ فعلًا بالترتيب الذي قالها.',
+  'لا تكمل آيةً لم تُقَل، ولا تضف كلمةً سقطت، ولا تصحّح كلمةً أخطأ فيها القارئ، ولا تعدّل ترتيب الآيات.',
+  'إذا لم تسمع كلامًا واضحًا فاكتب لا شيء (نصًّا فارغًا).',
+  'أخرج الكلمات فقط، بلا شرحٍ ولا علامات ترقيم ولا أرقام آيات.',
+].join(' ');
+
 /** يوقظ الخادم المجّاني إن كان نائمًا (يسهر ساعاتٍ ثم ينام): نداءٌ عند فتح الشاشة فيكون جاهزًا أول مقطع. لا ينتظر ولا يفشل. */
 export const wake = (cfg, fetchFn = fetch) => {
   if (cfg?.provider !== 'service') return;
@@ -55,6 +70,23 @@ export const transcribe = async (cfg, wavBytes, fetchFn = fetch) => {
     const res = await fetchFn(cfg.url, { method: 'POST', headers: { 'x-asr-token': cfg.key, 'content-type': 'audio/wav' }, body: wavBytes, signal: AbortSignal.timeout(9000) });
     if (!res.ok) { const e = new Error(`asr_${res.status}`); e.status = res.status; throw e; }
     return String((await res.json())?.text || '').trim();
+  }
+  if (cfg.provider === 'gemini') {
+    const res = await fetchFn(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cfg.model)}:generateContent`, {
+      method: 'POST',
+      headers: { 'x-goog-api-key': cfg.key, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: GEMINI_RULES }] },
+        contents: [{ role: 'user', parts: [{ inline_data: { mime_type: 'audio/wav', data: Buffer.from(wavBytes).toString('base64') } }, { text: 'اكتب ما قاله القارئ في هذا المقطع حرفيًّا.' }] }],
+        generationConfig: { temperature: 0, maxOutputTokens: 400 },
+      }),
+      signal: AbortSignal.timeout(9000),
+    });
+    if (!res.ok) { const e = new Error(`asr_${res.status}`); e.status = res.status; throw e; }
+    const j = await res.json();
+    const text = (j?.candidates?.[0]?.content?.parts || []).map((x) => x?.text || '').join(' ');
+    // يلفّ النموذج جوابه أحيانًا بسياجٍ markdown أو بعلامات ترقيم: ما يهمّنا الكلمات وحدها
+    return text.replace(/```[a-z]*/gi, ' ').replace(/\s+/g, ' ').trim();
   }
   const fd = new FormData();
   fd.append('file', new Blob([wavBytes], { type: 'audio/wav' }), 'a.wav');

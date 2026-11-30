@@ -1582,6 +1582,7 @@ export default async (req) => {
       return json({ ok: true, text: await asrTranscribe(cfg, bytes) });
     } catch (e) {
       // لا نُرجع نصَّ الخطأ: قد يحمل ما لا نريده يصل المتصفح
+      if (e?.status === 429) return json({ error: 'slow_down' }, 429);   // حصّة الخدمة المجانية أو سرعتها
       return json({ error: 'asr_failed', status: e?.status || 0 }, 502);
     }
   }

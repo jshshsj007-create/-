@@ -111,6 +111,27 @@ r = await call({ op: 'asr_info', token: fahd });
 check('عنوانٌ بلا https: غير مفعّل', r.body.enabled === false);
 delete process.env.ASR_URL; delete process.env.ASR_TOKEN; process.env.GROQ_API_KEY = KEY;
 
+// Gemini: يُنادى بالمفتاح في ترويسةٍ لا في العنوان، ويُرسل الصوت base64، والتعليمات تمنع التكميل، ولا يُرسل نصّ الآية
+delete process.env.GROQ_API_KEY; process.env.GEMINI_API_KEY = ' gem-key-777 \n';
+const gemBody = { candidates: [{ content: { parts: [{ text: '```\nذلك الكتاب لا ريب فيه\n```' }] } }] };
+const realFetch2 = globalThis.fetch;
+globalThis.fetch = async (url, init) => { sent.push({ url: String(url), hdr: init.headers || {}, method: init.method || 'GET', form: init.body }); return mode === 'fail' ? new Response('{"error":{"message":"gem-key-777 quota"}}', { status: 500 }) : mode === 'limit' ? new Response('{}', { status: 429 }) : new Response(JSON.stringify(gemBody), { status: 200 }); };
+const n3 = sent.length;
+r = await call({ op: 'asr', token: fahd, audio: wav() });
+const gm = sent[n3] || {}; const gb = JSON.parse(gm.form || '{}');
+check('Gemini: يرجع النص بلا سياج markdown', r.status === 200 && r.body.text === 'ذلك الكتاب لا ريب فيه', JSON.stringify(r.body));
+check('Gemini: المفتاح في ترويسة x-goog-api-key لا في العنوان', gm.url?.includes('generativelanguage.googleapis.com') && gm.url.includes('gemini-flash-latest:generateContent') && !gm.url.includes('gem-key') && gm.hdr['x-goog-api-key'] === 'gem-key-777');
+check('Gemini: الصوت WAV بـbase64، والحرارة صفر', gb.contents?.[0]?.parts?.[0]?.inline_data?.mime_type === 'audio/wav' && gb.contents[0].parts[0].inline_data.data.length > 1000 && gb.generationConfig.temperature === 0);
+check('Gemini: التعليمات تمنع التكميل ولا تحمل نصّ آيةٍ', /لا تكمل آيةً/.test(gb.systemInstruction.parts[0].text) && !/الكتاب لا ريب/.test(JSON.stringify(gb)));
+mode = 'limit';
+r = await call({ op: 'asr', token: fahd, audio: wav() });
+check('حصّة Gemini المجانية: ٤٢٩ يفهمها التطبيق (أبطئ)', r.status === 429);
+mode = 'fail';
+r = await call({ op: 'asr', token: fahd, audio: wav() });
+check('فشل Gemini: ٥٠٢ ولا يخرج المفتاح ولا رسالته', r.status === 502 && !JSON.stringify(r.body).includes('gem-key') && !JSON.stringify(r.body).includes('quota'));
+mode = 'ok';
+globalThis.fetch = realFetch2; delete process.env.GEMINI_API_KEY; process.env.GROQ_API_KEY = KEY;
+
 // حدّ الاستعمال
 let last = 0;
 for (let i = 0; i < 60 && last !== 429; i++) last = (await call({ op: 'asr', token: fahd, audio: wav() })).status;
