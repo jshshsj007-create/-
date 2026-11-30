@@ -13,7 +13,7 @@ src/QuestionPage.jsx    سؤال اليوم — كذلك
 src/*.js                منطقٌ خالصٌ يُختبر بلا متصفّح (signup, club, money, watch, adad, taqreer …)
 public/sw.js            عامل الخدمة — للإشعار وحده، **ولا يخزّن شيئًا ولا يعترض طلبًا**
 netlify/functions/      الخادم: state.mjs وحده، وكل العمليات تمرّ به
-netlify/lib/            النسخ الاحتياطي وكلمات المرور والتعرّف على صوت التسميع (asr.mjs)
+netlify/lib/            النسخ الاحتياطي وكلمات المرور والتعرّف على صوت التسميع بـ Gemini (asr.mjs)
 tests/run.sh            كل الاختبارات
 ```
 
@@ -55,7 +55,7 @@ npm run build       # ينسخ عامل pdf.js إلى public/ ثم يبني
 ## ما لا يُكتب في الشيفرة أبدًا
 
 المستودع **عام**. فالآيبان ورقم STC وأي مفتاح: لا في الشيفرة ولا في التعليقات ولا
-في رسائل الالتزام. و`DRIVE_HOOK_URL` و`DRIVE_HOOK_SECRET` و`GEMINI_API_KEY` (أو `GROQ_API_KEY` أو `OPENAI_API_KEY` أو `ASR_URL`+`ASR_TOKEN`، للتعرّف على صوت التسميع) يضعها صاحبُ التطبيق
+في رسائل الالتزام. و`DRIVE_HOOK_URL` و`DRIVE_HOOK_SECRET` و`GEMINI_API_KEY` (للتعرّف على صوت التسميع) يضعها صاحبُ التطبيق
 بنفسه في إعدادات Netlify، ولا تُطلب منه في المحادثة ولا تُطبع.
 
 ولا يُذكر اسم النموذج في أي أثرٍ يدخل المستودع.

@@ -1,13 +1,14 @@
 /**
- * التعرّف على صوت التسميع: يُرسل المقطع إلى خدمةٍ خارجية ويرجع النصّ.
+ * التعرّف على صوت التسميع بـ Gemini: يُرسل المقطع إلى Google ويرجع النصّ.
  *
- * الأفضل: خادمنا الصغير بنموذج القرآن (asr-service/، صورة Docker تُستضاف حيث يتيسّر: Hugging Face Spaces لا يشغّل Docker مجانًا) وعنوانه ASR_URL وسرّه ASR_TOKEN.
- * وإلا فخدمةٌ عامّة بمفتاح (GROQ_API_KEY أو OPENAI_API_KEY): أسرع إعدادًا لكنها غير مخصّصة للقرآن فقد تكمّل الآية من عندها.
- * والمفاتيح في إعدادات Netlify يضعها صاحب التطبيق بنفسه: لا في الشيفرة ولا في
- * المحادثة، ولا يخرج من هذا الملفّ، ولا يُطبع ولو في رسالة خطأ. وبلا مفتاحٍ يرجع `asrConfig` فارغًا فيبقى
- * التسميع على تعرّف الجوال.
+ * لماذا Gemini؟ جُرّب على تسجيلٍ حقيقيٍّ بنقصٍ وتبديلٍ متعمّدين فكتب ما قيل حرفيًّا ولم يكمّل الآية، وهذا ما تفشل فيه
+ * تعرّفات الجوال العامّة. (وجُرّب نموذجٌ قرآنيٌّ على الجوال ثم على خادم، فلم يصلح: ثقيلٌ ثم مدفوع.)
  *
- * ولا نرسل «prompt» بنصّ الآية: يميل النموذج حينها إلى تكميل ما قيل بما أُعطيناه فيخفي الخطأ الذي نبحث عنه.
+ * المفتاح GEMINI_API_KEY في إعدادات Netlify يضعه صاحب التطبيق بنفسه: لا في الشيفرة ولا في المحادثة، ولا يخرج من هذا
+ * الملفّ ولا يُطبع ولو في رسالة خطأ. وبلا مفتاحٍ يرجع `asrConfig` فارغًا فيبقى التسميع على تعرّف الجوال.
+ *
+ * ولا نرسل نصّ الآية المتوقَّعة: يميل النموذج حينها إلى تكميل ما قيل بما أُعطيناه فيخفي الخطأ الذي نبحث عنه.
+ * وتنبيه: الخطة المجانية من Gemini قد تستعمل المحتوى لتحسين منتجات Google، والطلاب صغار، فيُعلَن ذلك للطالب في الشاشة.
  */
 
 /** حدّ المقطع: ١٢ ثانية كحدٍّ أقصى من الواجهة (~٥١٢ ك.ب بـ base64) وهامشٌ فوقها. */
@@ -23,19 +24,9 @@ const clean = (v) => {
 };
 
 export const asrConfig = (env = process.env) => {
-  const url = clean(env.ASR_URL), token = clean(env.ASR_TOKEN);
-  if (/^https?:\/\//.test(url) && token) {
-    const base = url.replace(/\/+$/, '').replace(/\/transcribe$/, '');
-    return { provider: 'service', url: `${base}/transcribe`, base, key: token };
-  }
-  // Gemini: يسمع الصوت مباشرةً. اختُبر يدويًّا فكتب ما قيل حرفيًّا بنقصه ولم يكمّل الآية. اسم النموذج قابلٌ للتغيير (ASR_MODEL)
-  const gemini = clean(env.GEMINI_API_KEY);
-  if (gemini) return { provider: 'gemini', key: gemini, model: clean(env.ASR_MODEL) || 'gemini-flash-latest' };
-  const groq = clean(env.GROQ_API_KEY);
-  if (groq) return { provider: 'groq', url: 'https://api.groq.com/openai/v1/audio/transcriptions', key: groq, model: clean(env.ASR_MODEL) || 'whisper-large-v3' };
-  const openai = clean(env.OPENAI_API_KEY);
-  if (openai) return { provider: 'openai', url: 'https://api.openai.com/v1/audio/transcriptions', key: openai, model: clean(env.ASR_MODEL) || 'whisper-1' };
-  return null;
+  const key = clean(env.GEMINI_API_KEY);
+  // اسم النموذج قابلٌ للتغيير (ASR_MODEL) إن غُيّر أو أُوقف، دون نشرٍ جديد
+  return key ? { provider: 'gemini', key, model: clean(env.ASR_MODEL) || 'gemini-flash-latest' } : null;
 };
 
 /** مقطعٌ صوتيٌّ سليم الرأس؟ (WAV بـ16 بت، أحاديّ، ١٦ ألفًا): ما عداه لا نرسله لخدمةٍ مدفوعة. */
@@ -57,51 +48,23 @@ const GEMINI_RULES = [
   'أخرج الكلمات فقط، بلا شرحٍ ولا علامات ترقيم ولا أرقام آيات.',
 ].join(' ');
 
-/** يوقظ الخادم المجّاني إن كان نائمًا (يسهر ساعاتٍ ثم ينام): نداءٌ عند فتح الشاشة فيكون جاهزًا أول مقطع. لا ينتظر ولا يفشل. */
-export const wake = (cfg, fetchFn = fetch) => {
-  if (cfg?.provider !== 'service') return;
-  fetchFn(`${cfg.base}/`, { signal: AbortSignal.timeout(8000) }).catch(() => {});
-};
-
 export const transcribe = async (cfg, wavBytes, fetchFn = fetch) => {
-  if (cfg.provider === 'service') {
-    // تسع ثوانٍ لا أكثر: مهلة دالة Netlify عشر، فالخادمُ النائم (يستيقظ في دقيقة) يفشل بنظافةٍ فيُعاد المقطع، لا بقطعٍ غامض
-    // المقطع نفسه جسمًا خامًّا: بلا ترميز إضافيّ ولا ملفٍّ مؤقّت. والنموذج لا يأخذ prompt
-    const res = await fetchFn(cfg.url, { method: 'POST', headers: { 'x-asr-token': cfg.key, 'content-type': 'audio/wav' }, body: wavBytes, signal: AbortSignal.timeout(9000) });
-    if (!res.ok) { const e = new Error(`asr_${res.status}`); e.status = res.status; throw e; }
-    return String((await res.json())?.text || '').trim();
-  }
-  if (cfg.provider === 'gemini') {
-    const res = await fetchFn(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cfg.model)}:generateContent`, {
-      method: 'POST',
-      headers: { 'x-goog-api-key': cfg.key, 'content-type': 'application/json' },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: GEMINI_RULES }] },
-        contents: [{ role: 'user', parts: [{ inline_data: { mime_type: 'audio/wav', data: Buffer.from(wavBytes).toString('base64') } }, { text: 'اكتب ما قاله القارئ في هذا المقطع حرفيًّا.' }] }],
-        generationConfig: { temperature: 0, maxOutputTokens: 400 },
-      }),
-      signal: AbortSignal.timeout(9000),
-    });
-    if (!res.ok) { const e = new Error(`asr_${res.status}`); e.status = res.status; throw e; }
-    const j = await res.json();
-    const text = (j?.candidates?.[0]?.content?.parts || []).map((x) => x?.text || '').join(' ');
-    // يلفّ النموذج جوابه أحيانًا بسياجٍ markdown أو بعلامات ترقيم: ما يهمّنا الكلمات وحدها
-    return text.replace(/```[a-z]*/gi, ' ').replace(/\s+/g, ' ').trim();
-  }
-  const fd = new FormData();
-  fd.append('file', new Blob([wavBytes], { type: 'audio/wav' }), 'a.wav');
-  fd.append('model', cfg.model);
-  fd.append('language', 'ar');
-  fd.append('response_format', 'json');
-  fd.append('temperature', '0');
-  const res = await fetchFn(cfg.url, { method: 'POST', headers: { authorization: `Bearer ${cfg.key}` }, body: fd, signal: AbortSignal.timeout(15000) });
-  if (!res.ok) {
-    const e = new Error(`asr_${res.status}`);
-    e.status = res.status;
-    throw e;
-  }
+  // تسع ثوانٍ لا أكثر: مهلة دالة Netlify عشر، فما تأخّر يفشل بنظافةٍ فيُعاد المقطع، لا بقطعٍ غامض
+  const res = await fetchFn(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cfg.model)}:generateContent`, {
+    method: 'POST',
+    headers: { 'x-goog-api-key': cfg.key, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: GEMINI_RULES }] },
+      contents: [{ role: 'user', parts: [{ inline_data: { mime_type: 'audio/wav', data: Buffer.from(wavBytes).toString('base64') } }, { text: 'اكتب ما قاله القارئ في هذا المقطع حرفيًّا.' }] }],
+      generationConfig: { temperature: 0, maxOutputTokens: 400 },
+    }),
+    signal: AbortSignal.timeout(9000),
+  });
+  if (!res.ok) { const e = new Error(`asr_${res.status}`); e.status = res.status; throw e; }
   const j = await res.json();
-  return String(j?.text || '').trim();
+  const text = (j?.candidates?.[0]?.content?.parts || []).map((x) => x?.text || '').join(' ');
+  // يلفّ النموذج جوابه أحيانًا بسياجٍ markdown: ما يهمّنا الكلمات وحدها
+  return text.replace(/```[a-z]*/gi, ' ').replace(/\s+/g, ' ').trim();
 };
 
 /** حدّ استعمالٍ لكل مستخدم: خمسون مقطعًا في الخمس دقائق (جلسةٌ كاملة بضعة عشر). في ذاكرة النسخة فيكفي ردعًا لا حسابًا. */
