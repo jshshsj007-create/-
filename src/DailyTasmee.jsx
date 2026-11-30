@@ -18,7 +18,7 @@ import { createSegmenter, resample, openMic, wavBase64 } from './mic.js';
 const SR = typeof window !== 'undefined' ? (window.SpeechRecognition || window.webkitSpeechRecognition) : null;
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 const WORD = ['كلمة', 'كلمتين', 'كلمات', 'كلمة'];
-const LEVEL_LABEL = { normal: 'عادي', strict: 'صارم' };
+const LEVEL_LABEL = { normal: 'عادي', fast: 'قراءة سريعة', strict: 'صارم' };
 
 const dayText = (ts) => {
   try { return new Date(ts).toLocaleDateString('ar-SA-u-nu-latn', { day: 'numeric', month: 'short' }); } catch { return ''; }
@@ -432,7 +432,7 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
                   className={`flex-1 px-3 py-2 rounded-xl text-sm font-semibold border ${level === k ? 'bg-brand-600 text-white border-brand-600' : 'border-slate-200 text-slate-600'}`}>{l}</button>
               ))}
             </div>
-            <div className="text-[11px] text-slate-400 mt-1 leading-5">«صارم» لا يقبل إلا ما طابق المصحف حرفًا بحرف، وقد يقول «أعد» لقراءةٍ صحيحة إذا أخطأ الجهاز في السمع.</div>
+            <div className="text-[11px] text-slate-400 mt-1 leading-5">«صارم» لا يقبل إلا ما طابق المصحف حرفًا بحرف، وقد يقول «أعد» لقراءةٍ صحيحة إذا أخطأ الجهاز في السمع. و«قراءة سريعة» لمن يقرأ بسرعةٍ فتلتصق الكلمات القصيرة (كـ«هدى للمتقين»): يتجاوز الكلمة القصيرة التي لم يسمعها جيدًا إذا أحاطت بها كلماتٌ صحيحة، فيقلّ «أعد» الخطأ، لكنه قد يفوته تبديلُ كلمةٍ قصيرة.</div>
           </div>
 
           <label className="flex items-center gap-2 text-sm text-slate-600"><input type="checkbox" checked={speak} onChange={(e) => setSpeak(e.target.checked)} /> ينطق الوكيل «أعد» بصوت</label>

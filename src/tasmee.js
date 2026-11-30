@@ -91,7 +91,7 @@ const simTo = (e, h) => {
 };
 
 /** مستويات الصرامة: أدنى تشابهٍ تُقبل به الكلمة. «عادي» يسامح حرفًا متقاربًا (س/ص…) ولا يسامح حرفًا مختلفًا في كلمةٍ دون سبعة أحرف. */
-export const LEVELS = { strict: 1, normal: 0.85, lenient: 0.65 };
+export const LEVELS = { strict: 1, normal: 0.85, fast: 0.85, lenient: 0.65 };
 
 /**
  * كلمات مدًى من المصحف: سورة ومن آية إلى آية (من ١).
@@ -255,8 +255,15 @@ export const advance = (expected, cursor, heardText, opts = {}) => {
   const rest = expected.slice(cursor, cursor + WINDOW);
   if (!rest.length) return { cursor, bad: -1, done: true, status: [] };
   const r = judge(rest, heardText, opts);
+  // كلمةٌ قصيرة (أربعة أحرف فأقل) اختلط نطقُها بما حولها في القراءة السريعة («هدى للمتقين» تُسمع «هنل المتقين»)
+  // وبعدها وقبلها كلماتٌ سليمة: ليست خطأً في القراءة بل عجزَ سماع. نتجاوزها ولا نقول «أعد» — في مستوى «القراءة السريعة»
+  // وحده: فالتساهل يُفوّت قرابة سُدس التبديلات الحقيقية للكلمات القصيرة (قِيس)، فلا يُفرض على من يقرأ على مهله.
+  // أما الكلمة الناقصة
+  // (لم تُسمع أصلًا) أو المتبدّلة بين كلماتٍ لا تحيط بها كلماتٌ سليمة فتُحكم كما كانت.
+  const slurred = (i) => r.status[i] === 'wrong' && rest[i].w.length <= 4 && r.status[i + 1] === 'ok' && r.status[i + 2] === 'ok'
+    && (i === 0 ? cursor > 0 : r.status[i - 1] === 'ok');
   let k = 0;
-  while (k < r.status.length && r.status[k] === 'ok') k++;
+  while (k < r.status.length && (r.status[k] === 'ok' || (opts.level === 'fast' && slurred(k)))) k++;
   const next = cursor + k;
   if (next >= expected.length) return { cursor: next, bad: -1, done: true, status: r.status };
   if (k >= r.status.length) return { cursor: next, bad: -1, done: false, status: r.status };

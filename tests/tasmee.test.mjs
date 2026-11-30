@@ -291,6 +291,22 @@ test('ضجيجٌ أو كلامٌ غريب قصير لا يُحسب خطأً، و
   assert.equal(looksLikeNoise(E, 4, 'الله احد لم يلد'), false, 'أكثر من كلمتين: قراءةٌ لا ضجيج');
 });
 
+test('«قراءة سريعة»: كلمةٌ قصيرة التصقت بما بعدها لا تُحسب خطأً إن أحاطت بها كلماتٌ سليمة، وفي «عادي» تُحسب', () => {
+  const E = words(2, 1, 7);
+  const heard = 'ذلك الكتاب لا ريب فيه هنل المتقين الذين يؤمنون بالغيب';
+  const start = 1;   // بعد «الم»
+  const slow = advance(E, start, heard, { level: 'normal', final: false, solid: true });
+  assert.equal(E[slow.bad].w, 'هدي', 'العادي يقول «أعد» عند «هدى»');
+  const fast = advance(E, start, heard, { level: 'fast', final: false, solid: true });
+  assert.equal(fast.bad, -1);
+  assert.ok(fast.cursor > start + 8, `تجاوزها وتقدّم: ${fast.cursor}`);
+  // وكلمةٌ ناقصةٌ فعلًا (لم تُسمع) لا تُتجاوز
+  const missing = advance(E, start, 'ذلك الكتاب لا ريب فيه للمتقين الذين يؤمنون بالغيب', { level: 'fast', final: false, solid: true });
+  assert.equal(E[missing.bad].w, 'هدي');
+  // ولا كلمةٌ خاطئةٌ في آخر المقطع (لا كلمات بعدها تحيط بها)
+  assert.ok(advance(E, 0, 'الم ذلك الكتاب لا ريب فيه هنل', { level: 'fast', final: false, solid: true }).bad >= 0);
+});
+
 test('الأداء: مقارنة نافذة كاملة بسرعة (أقل من ٣٠٠ م.ث)', () => {
   const E = words(2, 255, 286);
   const t = Date.now();
