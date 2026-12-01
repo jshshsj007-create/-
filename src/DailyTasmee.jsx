@@ -315,6 +315,7 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
     r.rec = rec;
     rec.onresult = (ev) => {
       if (rec !== R.current.rec) return;
+      R.current.capFails = 0;
       const n = ev.results.length;
       let head = '';
       for (let i = 0; i < n - 1; i++) head += ` ${ev.results[i][0].transcript}`;
@@ -325,14 +326,18 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
     };
     rec.onerror = (e) => {
       if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { setMsg('ما أُذن للميكروفون. اسمح به من إعدادات المتصفح ثم أعد المحاولة.'); finish(false); }
-      else if (e.error === 'audio-capture') { setMsg('ما لقينا ميكروفونًا يعمل.'); finish(false); }
+      else if (e.error === 'audio-capture') {
+        // الآيفون يحجز الميكروفون لحظةً بعد نطق الوكيل: نعيد المحاولة (يستأنفها onend) ولا نوقف التسميع من أول عثرة
+        R.current.capFails = (R.current.capFails || 0) + 1;
+        if (R.current.capFails >= 5) { setMsg('ما لقينا ميكروفونًا يعمل.'); finish(false); }
+      }
       else if (e.error === 'network') setMsg('انقطع الاتصال بخدمة التعرّف. تأكد من الإنترنت.');
     };
     // يتوقف التعرّف من نفسه عند الصمت أو بعد مدة: نستأنف من حيث وصل المؤشّر لا من أول الكلام
     rec.onend = () => {
       if (rec !== R.current.rec || !R.current.active) return;
       R.current.base = R.current.cursor;
-      setTimeout(() => startRec(), 150);
+      setTimeout(() => startRec(), R.current.capFails ? 700 : 150);
     };
     try { rec.start(); } catch { setMsg('ما قدرنا نشغّل الميكروفون.'); }
   // eslint-disable-next-line react-hooks/exhaustive-deps
