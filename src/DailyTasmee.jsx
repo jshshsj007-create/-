@@ -138,7 +138,7 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
     r.rec = null;
     try { r.closeMic?.(); } catch { /* مغلق */ }
     clearInterval(r.watch);
-    r.closeMic = null; r.seg = null; r.queue = []; r.muted = false;
+    r.closeMic = null; r.seg = null; r.queue = []; r.pending = []; r.muted = false;
     setBusy(false); setLvl(0);
   };
 
@@ -228,7 +228,7 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
     r.repeats += 1; setRepeats(r.repeats);
     r.cursor = a.bad; setCursor(a.bad); setBad(a.bad); setReveal([]);
     // ما قاله الطالب بعد الخطأ قبل أن يسمع «أعد» لا يُحكم به: يعيد من الكلمة الخاطئة
-    r.epoch += 1; r.queue = []; r.lastReason = 'silence'; r.muted = true; r.seg?.flush(false);
+    r.epoch += 1; r.queue = []; r.pending = []; r.lastReason = 'silence'; r.muted = true; r.seg?.flush(false);
     beep();
     say('أَعِدْ', () => setTimeout(() => { r.muted = false; r.seg?.flush(false); }, 200));
   };
@@ -241,7 +241,7 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
     const r = R.current;
     r.doubts.add(idx);
     r.cursor = idx + 1; setCursor(r.cursor); setBad(-1); setReveal([]);
-    r.lastBad = -1; r.epoch += 1; r.queue = []; r.lastReason = 'silence';
+    r.lastBad = -1; r.epoch += 1; r.queue = []; r.pending = []; r.lastReason = 'silence';
     if (r.log.length < 80) r.log.push({ t: Date.now() - r.startedAt, passed: idx });
     if (r.cursor >= r.words.length) finish(true);
   };
@@ -255,48 +255,67 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
     }
   };
 
-  const pump = async () => {
+  /** يرسل مقطعًا ويعيد المحاولة مرةً إن ازدحمت الخدمة أو انقطع الاتصال لحظة، دون أن يعيد الطالبُ قراءته. */
+  const runItem = async (item) => {
     const r = R.current;
-    if (r.processing) return;
-    const item = r.queue.shift();
-    if (!item) { setBusy(false); return; }
-    r.processing = true; setBusy(true);
-    try {
-      const x = resample(item.audio, r.ctx.sampleRate);
-      const secs = x.length / 16000;
-      const t0 = Date.now();
-      const res = await asr.run(wavBase64(x));
-      const ms = Date.now() - t0;
-      if (res.status === 503) {
-        setAsrOn(false); setMsg('خدمة «دقيق» غير مفعّلة. استعمل «سريع».'); finish(false);
-      } else if (res.status === 429 && !item.retried) {
-        // لا يُرمى كلامُ الطالب: يُعاد المقطع بعد لحظة
-        r.queue.unshift({ ...item, retried: true });
-        await new Promise((ok) => setTimeout(ok, 2500));
-      } else if (res.status === 429) {
-        setMsg('أبطئ قليلًا بين المقاطع.');
-      } else if (!res.ok && !item.retried && [0, 500, 502, 503, 504].includes(res.status)) {
-        // ازدحامٌ أو انقطاعٌ عابر: يُعاد المقطع مرةً واحدة دون أن يعيد الطالبُ قراءته
-        r.queue.unshift({ ...item, retried: true });
-        await new Promise((ok) => setTimeout(ok, 1500));
-      } else if (!res.ok) {
-        r.fails = (r.fails || 0) + 1;
-        // في «تجربة» يُكشف سبب الفشل (رمز الخدمة وسطرٌ من رسالتها) ليُصلَّح؛ وللطالب رسالةٌ بسيطة
-        const why = r.practice && res.body?.status !== undefined ? ` [${res.status}/${res.body.status}${res.body.detail ? `: ${res.body.detail}` : ''}]` : '';
-        if (r.log.length < 80) r.log.push({ t: Date.now() - r.startedAt, mode: 'acc', error: res.status, upstream: res.body?.status, detail: res.body?.detail || '' });
-        setMsg((r.fails >= 3 ? 'الخدمة لا تستجيب. تأكد من الإنترنت أو استعمل «سريع».' : 'تعذّر تحليل المقطع، أعد قراءته.') + why);
-      } else {
-        r.fails = 0; setMsg('');
-        const text = String(res.body?.text || '').trim();
-        if (!text) {
-          // سمعٌ فارغ مرتين: يعرف الطالب أن المشكلة في الصوت لا في قراءته، بدل أن يقعد يعيد وهو ساكت
-          r.unheard = (r.unheard || 0) + 1;
-          if (r.unheard >= 2) setMsg('ما سمعتك بوضوح. قرّب الجوال أو أعد آخر كلمة.');
-        } else if (item.epoch === r.epoch) handleAcc(text, ms, secs, item.solid, item.afterCut);
-      }
-    } catch { setMsg('تعذّر تحليل المقطع، أعد قراءته.'); }
-    r.processing = false;
+    const x = resample(item.audio, r.ctx.sampleRate);
+    const secs = x.length / 16000;
+    const wav = wavBase64(x);
+    let t0 = Date.now(), res = await asr.run(wav);
+    if (!res.ok && res.status !== 503 && (res.status === 429 || [0, 500, 502, 504].includes(res.status))) {
+      await new Promise((ok) => setTimeout(ok, res.status === 429 ? 2500 : 1500));
+      t0 = Date.now(); res = await asr.run(wav);
+    }
+    return { item, res, secs, ms: Date.now() - t0 };
+  };
+
+  /** نتيجة مقطعٍ عاد: تُطبَّق بالترتيب الذي نُطق به لا الذي عاد به. */
+  const applyOut = (slot) => {
+    const r = R.current;
+    if (!r.active) return;
+    const out = slot.out;
+    if (!out) { setMsg('تعذّر تحليل المقطع، أعد قراءته.'); return; }
+    const { item, res, secs, ms } = out;
+    if (res.status === 503) {
+      setAsrOn(false); setMsg('خدمة «دقيق» غير مفعّلة. استعمل «سريع».'); finish(false);
+    } else if (res.status === 429) {
+      setMsg('أبطئ قليلًا بين المقاطع.');
+    } else if (!res.ok) {
+      r.fails = (r.fails || 0) + 1;
+      // في «تجربة» يُكشف سبب الفشل (رمز الخدمة وسطرٌ من رسالتها) ليُصلَّح؛ وللطالب رسالةٌ بسيطة
+      const why = r.practice && res.body?.status !== undefined ? ` [${res.status}/${res.body.status}${res.body.detail ? `: ${res.body.detail}` : ''}]` : '';
+      if (r.log.length < 80) r.log.push({ t: Date.now() - r.startedAt, mode: 'acc', error: res.status, upstream: res.body?.status, detail: res.body?.detail || '' });
+      setMsg((r.fails >= 3 ? 'الخدمة لا تستجيب. تأكد من الإنترنت أو استعمل «سريع».' : 'تعذّر تحليل المقطع، أعد قراءته.') + why);
+    } else {
+      r.fails = 0; setMsg('');
+      const text = String(res.body?.text || '').trim();
+      if (!text) {
+        // سمعٌ فارغ مرتين: يعرف الطالب أن المشكلة في الصوت لا في قراءته، بدل أن يقعد يعيد وهو ساكت
+        r.unheard = (r.unheard || 0) + 1;
+        if (r.unheard >= 2) setMsg('ما سمعتك بوضوح. قرّب الجوال أو أعد آخر كلمة.');
+      } else if (item.epoch === r.epoch) handleAcc(text, ms, secs, item.solid, item.afterCut);
+    }
+  };
+
+  /**
+   * ثلاثة مقاطع في الطريق معًا لا واحد: الردّ يتأخّر ثلاثًا وأربعًا فإن عولج مقطعٌ بعد مقطعٍ تراكم ما بعده وتأخّر كل
+   * شيءٍ أكثر فأكثر (يتكلّم الطالب ولا يظهر شيءٌ لدقيقة). والنتائج تُطبَّق بترتيب النطق فلا يختلّ المؤشّر.
+   */
+  const MAX_INFLIGHT = 3;
+  const drain = () => {
+    const r = R.current;
+    while (r.pending.length && r.pending[0].done) applyOut(r.pending.shift());
     pump();
+  };
+  const pump = () => {
+    const r = R.current;
+    if (!r.pending) r.pending = [];
+    while (r.active && r.pending.length < MAX_INFLIGHT && r.queue.length) {
+      const slot = { item: r.queue.shift(), done: false, out: null };
+      r.pending.push(slot);
+      runItem(slot.item).then((o) => { slot.out = o; }).catch(() => { slot.out = null; }).finally(() => { slot.done = true; drain(); });
+    }
+    setBusy(r.pending.length > 0);
   };
 
   /**
@@ -390,7 +409,7 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
     const acc = useServer;
     if (!acc && !SR && !test?.makeRec) { setMsg('هذا المتصفح لا يدعم التعرّف على الكلام. جرّب Chrome على أندرويد، أو Safari على آيفون حديث.'); return; }
     const r = R.current;
-    Object.assign(r, { heardOnce: false, capFails: 0, words: E, base: 0, cursor: 0, repeats: 0, hints: 0, startedAt: Date.now(), level, practice, speak, surah, from, to, active: true, engine: acc ? 'accurate' : 'fast', fails: 0, doubts: new Set(), lastReason: 'silence', lastBad: -1, auto, located: !auto, start: 0, epoch: 0, queue: [], muted: false, log: [], seen: { idx: -1, n: 0 } });
+    Object.assign(r, { heardOnce: false, capFails: 0, words: E, base: 0, cursor: 0, repeats: 0, hints: 0, startedAt: Date.now(), level, practice, speak, surah, from, to, active: true, engine: acc ? 'accurate' : 'fast', fails: 0, doubts: new Set(), lastReason: 'silence', lastBad: -1, auto, located: !auto, start: 0, epoch: 0, queue: [], pending: [], muted: false, log: [], seen: { idx: -1, n: 0 } });
     setWords(E); setStart(0); setDoneWords(0); setCursor(0); setBad(-1); setReveal([]); setHeard(''); setRepeats(0); setHints(0); setMsg('');
     // من نقرة الطالب: وحدها تُفتح فيها الصوتيات على الجوال، فنهيّئ النبرة والنطق هنا لا عند أول «أعد»
     try {
