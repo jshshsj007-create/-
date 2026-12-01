@@ -53,9 +53,10 @@ test('وقفةٌ طويلة تفصل مقطعين', () => {
   assert.equal(got.length, 2);
 });
 
-test('نقرةٌ أو سعلةٌ قصيرة (أقل من ٠٫٣٥ث) لا تُرسل للنموذج', () => {
-  const { got } = run([quiet(0.5), tone(0.2), quiet(1.5)]);
-  assert.equal(got.length, 0);
+test('نقرةٌ أو سعلةٌ قصيرة (أقل من ٠٫٢٢ث) لا تُرسل للنموذج، وكلمةٌ قصيرة يعيدها الطالب بعد «أعد» تُرسل', () => {
+  const blip = (sec) => [Float32Array.from({ length: Math.round(sec * RATE) }, (_, i) => 0.2 * Math.sin(i / 3))];
+  assert.equal(run([quiet(0.5), blip(0.1), quiet(1.5)]).got.length, 0);
+  assert.equal(run([quiet(0.5), blip(0.3), quiet(1.5)]).got.length, 1);   // كانت «قل» بنحو ٠٫٣ث تُرمى بصمت
 });
 
 test('صمتٌ تام لا يُنتج شيئًا', () => {

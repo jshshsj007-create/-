@@ -197,7 +197,12 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
     setHeard(text.trim().split(/\s+/).slice(-24).join(' '));
     if (!tryLocate(text, true)) { setMsg('ما عرفتُ من أين بدأت. اقرأ ثلاث كلماتٍ فأكثر من السورة.'); return; }
     // سعلةٌ أو كلامُ من حوله أو هلوسةُ النموذج على ضجيج: ليست قراءةً فلا تُحسب خطأً
-    if (r.located !== false && looksLikeNoise(r.words, r.cursor, text)) return;
+    if (r.located !== false && looksLikeNoise(r.words, r.cursor, text)) {
+      r.unheard = (r.unheard || 0) + 1;
+      if (r.unheard >= 2) setMsg('ما سمعتك بوضوح. قرّب الجوال أو أعد آخر كلمة.');
+      return;
+    }
+    r.unheard = 0;
     // ما قيل قبل القراءة (تعوّذ، بسملة) ليس منها: يُقصّ من أول النصّ ما دام المؤشّر لم يتقدّم بعد
     if (r.cursor === r.start) text = trimLead(r.words, r.cursor, text);
     const a = advance(r.words, r.cursor, text, { level: r.level, final: false, solid, clipped: afterCut });
@@ -225,7 +230,7 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
     // ما قاله الطالب بعد الخطأ قبل أن يسمع «أعد» لا يُحكم به: يعيد من الكلمة الخاطئة
     r.epoch += 1; r.queue = []; r.lastReason = 'silence'; r.muted = true; r.seg?.flush(false);
     beep();
-    say('أَعِدْ', () => setTimeout(() => { r.muted = false; r.seg?.flush(false); }, 350));
+    say('أَعِدْ', () => setTimeout(() => { r.muted = false; r.seg?.flush(false); }, 200));
   };
 
   /**
@@ -283,7 +288,11 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
       } else {
         r.fails = 0; setMsg('');
         const text = String(res.body?.text || '').trim();
-        if (text && item.epoch === r.epoch) handleAcc(text, ms, secs, item.solid, item.afterCut);
+        if (!text) {
+          // سمعٌ فارغ مرتين: يعرف الطالب أن المشكلة في الصوت لا في قراءته، بدل أن يقعد يعيد وهو ساكت
+          r.unheard = (r.unheard || 0) + 1;
+          if (r.unheard >= 2) setMsg('ما سمعتك بوضوح. قرّب الجوال أو أعد آخر كلمة.');
+        } else if (item.epoch === r.epoch) handleAcc(text, ms, secs, item.solid, item.afterCut);
       }
     } catch { setMsg('تعذّر تحليل المقطع، أعد قراءته.'); }
     r.processing = false;
