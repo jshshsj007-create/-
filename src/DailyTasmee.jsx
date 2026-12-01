@@ -137,6 +137,7 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
     try { r.rec?.abort(); } catch { /* مغلق */ }
     r.rec = null;
     try { r.closeMic?.(); } catch { /* مغلق */ }
+    clearInterval(r.watch);
     r.closeMic = null; r.seg = null; r.queue = []; r.muted = false;
     setBusy(false); setLvl(0);
   };
@@ -380,6 +381,19 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
         .then((close) => {
           if (!r.active) { close(); return; }
           r.closeMic = close;
+          // حارسٌ: إن سكن الصوت أو قُطع الميكروفون (الجوال يفعل هذا بعد النطق والمكالمات) نُعيده بصمت، فلا ينقطع على الطالب
+          r.watch = setInterval(() => {
+            if (!r.active) { clearInterval(r.watch); return; }
+            try { if (r.ctx && r.ctx.state !== 'running') r.ctx.resume(); } catch { /* */ }
+            if (r.closeMic && r.closeMic.live && !r.closeMic.live() && !r.reopening) {
+              r.reopening = true;
+              try { r.closeMic(); } catch { /* */ }
+              openMic(r.ctx, (blk) => { if (!r.muted) r.seg?.feed(blk); })
+                .then((c2) => { if (r.active) r.closeMic = c2; else c2(); })
+                .catch(() => { /* نعيد بعد ثانيتين */ })
+                .finally(() => { r.reopening = false; });
+            }
+          }, 2000);
           r.seg = createSegmenter({ rate: r.ctx.sampleRate, onLevel: (rms) => { r.lvl = rms; }, onSegment: (audio, reason) => { r.queue.push({ audio, epoch: r.epoch, solid: reason === 'silence', afterCut: r.lastReason !== 'silence' }); r.lastReason = reason; pump(); } });
         })
         .catch(() => { setMsg('ما أُذن للميكروفون. اسمح به من إعدادات المتصفح ثم أعد المحاولة.'); finish(false); });

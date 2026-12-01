@@ -111,8 +111,11 @@ export const openMic = async (ctx, onBlock) => {
   const mute = ctx.createGain(); mute.gain.value = 0;
   node.onaudioprocess = (ev) => onBlock(ev.inputBuffer.getChannelData(0));
   src.connect(node); node.connect(mute); mute.connect(ctx.destination);
-  return () => {
+  const close = () => {
     try { node.disconnect(); src.disconnect(); mute.disconnect(); } catch { /* */ }
     stream.getTracks().forEach((t) => t.stop());
   };
+  // الجوال قد يقطع الميكروفون وحده (مكالمة، نطق، قفل): نُظهر حيَّته ليعيد المتصفّحُ فتحه
+  close.live = () => stream.getTracks().length > 0 && stream.getTracks().every((t) => t.readyState === 'live');
+  return close;
 };
