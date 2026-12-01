@@ -323,7 +323,8 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
     r.rec = rec;
     rec.onresult = (ev) => {
       if (rec !== R.current.rec) return;
-      R.current.capFails = 0;
+      if (R.current.capFails) { R.current.capFails = 0; setMsg(''); }
+      R.current.heardOnce = true;
       const n = ev.results.length;
       let head = '';
       for (let i = 0; i < n - 1; i++) head += ` ${ev.results[i][0].transcript}`;
@@ -333,11 +334,17 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
       handle(cands, !!last.isFinal);
     };
     rec.onerror = (e) => {
-      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { setMsg('ما أُذن للميكروفون. اسمح به من إعدادات المتصفح ثم أعد المحاولة.'); finish(false); }
+      // لا يُخرَج الطالب من الجلسة بسبب عثرةٍ في الميكروفون: الآيفون يرفض أو يحجز الميكروفون لحظةً بعد نطق الوكيل.
+      // نُنهي فقط إن رُفض الإذنُ من أول مرة (لم يُسمع منه شيءٌ بعد)؛ وغير ذلك نُعيد المحاولة ويبقى هو من يقرّر الإيقاف.
+      const started = R.current.heardOnce;
+      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+        if (!started) { setMsg('ما أُذن للميكروفون. اسمح به من إعدادات المتصفح ثم أعد المحاولة.'); finish(false); }
+        else { R.current.capFails = (R.current.capFails || 0) + 1; setMsg('انقطع الميكروفون لحظةً، نُعيد توصيله…'); }
+      }
       else if (e.error === 'audio-capture') {
-        // الآيفون يحجز الميكروفون لحظةً بعد نطق الوكيل: نعيد المحاولة (يستأنفها onend) ولا نوقف التسميع من أول عثرة
         R.current.capFails = (R.current.capFails || 0) + 1;
-        if (R.current.capFails >= 5) { setMsg('ما لقينا ميكروفونًا يعمل.'); finish(false); }
+        if (!started && R.current.capFails >= 5) { setMsg('ما لقينا ميكروفونًا يعمل.'); finish(false); }
+        else if (R.current.capFails >= 2) setMsg('انقطع الميكروفون لحظةً، نُعيد توصيله…');
       }
       else if (e.error === 'network') setMsg('انقطع الاتصال بخدمة التعرّف. تأكد من الإنترنت.');
     };
@@ -345,7 +352,7 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
     rec.onend = () => {
       if (rec !== R.current.rec || !R.current.active) return;
       R.current.base = R.current.cursor;
-      setTimeout(() => startRec(), R.current.capFails ? 700 : 150);
+      setTimeout(() => startRec(), R.current.capFails ? Math.min(700 * R.current.capFails, 3000) : 150);
     };
     try { rec.start(); } catch { setMsg('ما قدرنا نشغّل الميكروفون.'); }
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -357,7 +364,7 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
     const acc = useServer;
     if (!acc && !SR && !test?.makeRec) { setMsg('هذا المتصفح لا يدعم التعرّف على الكلام. جرّب Chrome على أندرويد، أو Safari على آيفون حديث.'); return; }
     const r = R.current;
-    Object.assign(r, { words: E, base: 0, cursor: 0, repeats: 0, hints: 0, startedAt: Date.now(), level, practice, speak, surah, from, to, active: true, engine: acc ? 'accurate' : 'fast', fails: 0, doubts: new Set(), lastReason: 'silence', lastBad: -1, auto, located: !auto, start: 0, epoch: 0, queue: [], muted: false, log: [], seen: { idx: -1, n: 0 } });
+    Object.assign(r, { heardOnce: false, capFails: 0, words: E, base: 0, cursor: 0, repeats: 0, hints: 0, startedAt: Date.now(), level, practice, speak, surah, from, to, active: true, engine: acc ? 'accurate' : 'fast', fails: 0, doubts: new Set(), lastReason: 'silence', lastBad: -1, auto, located: !auto, start: 0, epoch: 0, queue: [], muted: false, log: [], seen: { idx: -1, n: 0 } });
     setWords(E); setStart(0); setDoneWords(0); setCursor(0); setBad(-1); setReveal([]); setHeard(''); setRepeats(0); setHints(0); setMsg('');
     // من نقرة الطالب: وحدها تُفتح فيها الصوتيات على الجوال، فنهيّئ النبرة والنطق هنا لا عند أول «أعد»
     try {
