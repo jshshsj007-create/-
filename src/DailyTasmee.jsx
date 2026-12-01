@@ -192,7 +192,7 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
     r.rt = [...r.rt.slice(-3), ms / (secs * 1000)];
     if (r.rt.length >= 2 && r.rt.reduce((a, b) => a + b, 0) / r.rt.length > 1.3) setSlow(true);
     if (!r.active) return;
-    setHeard(text.trim().split(/\s+/).slice(-14).join(' '));
+    setHeard(text.trim().split(/\s+/).slice(-24).join(' '));
     if (!tryLocate(text, true)) { setMsg('ما عرفتُ من أين بدأت. اقرأ ثلاث كلماتٍ فأكثر من السورة.'); return; }
     // سعلةٌ أو كلامُ من حوله أو هلوسةُ النموذج على ضجيج: ليست قراءةً فلا تُحسب خطأً
     if (r.located !== false && looksLikeNoise(r.words, r.cursor, text)) return;
@@ -254,7 +254,7 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
     const r = R.current;
     if (!r.active) return;
     const text = cands[0];
-    setHeard(text.trim().split(/\s+/).slice(-14).join(' '));
+    setHeard(text.trim().split(/\s+/).slice(-24).join(' '));
     if (!tryLocate(text, false)) return;
     // ما قيل قبل القراءة (تعوّذ، بسملة) ليس منها: يُقصّ ما دام المؤشّر لم يتقدّم بعد
     if (r.cursor === r.start) cands = cands.map((c) => trimLead(r.words, r.cursor, c));
@@ -485,6 +485,7 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
             <div className="bg-red-50 border border-red-200 rounded-xl p-3 mb-3 text-center" data-testid="daily-repeat">
               <div className="text-red-700 font-extrabold text-lg flex items-center justify-center gap-2"><RotateCcw size={18} /> أعد</div>
               <div className="text-sm text-red-600 mt-1">أعد من الموضع الأحمر</div>
+              {practice && <div className="text-[11px] text-slate-500 mt-1" data-testid="daily-expected">(تجربة) المتوقع: «{words[bad]?.raw}» — قارنها بسطر «سمعتُ» تحت</div>}
               <button data-testid="daily-show-word" onClick={() => hint('word')} className="mt-2 text-xs border border-red-200 text-red-700 rounded-lg px-3 py-1.5">أظهر لي الكلمة</button>
             </div>
           )}

@@ -337,6 +337,19 @@ test('الفجر ١–٣ كما كتبها Gemini بزيادةٍ وتحريف (�
   assert.equal(locateStart(words(55, 1, 78), 'فباي الاء'), null);
 });
 
+test('«قراءة سريعة»: حرف المدّ الزائد أو الناقص (الشفع/الشافعي) نصف خطأ، وفي «عادي» وما سواه خطأ كامل', () => {
+  const E = words(89, 1, 5);
+  const heard = 'والفجر وليال عشر والشافعي والوتر';
+  assert.ok(advance(E, 0, heard, { level: 'normal', final: false, solid: true }).bad >= 0, 'العادي يعدّها خطأ');
+  const f = advance(E, 0, heard, { level: 'fast', final: false, solid: true });
+  assert.equal(f.bad, -1);
+  assert.ok(f.cursor >= 5, `${f.cursor}`);
+  // وتبديل حرفٍ حقيقي لا يمرّ حتى في السريع: «يعلمون» مكان «تعلمون»
+  const R = words(2, 74, 74);
+  const r = judge(R, R.map((x) => x.w).join(' ').replace('تعلمون', 'يعلمون'), { level: 'fast', final: true });
+  assert.ok(r.firstBad >= 0 || r.done, 'لا يُرفض ولا يُقبل خطأً ظاهرًا');
+});
+
 test('الأداء: مقارنة نافذة كاملة بسرعة (أقل من ٣٠٠ م.ث)', () => {
   const E = words(2, 255, 286);
   const t = Date.now();

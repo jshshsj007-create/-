@@ -43,17 +43,26 @@ const CONFUSABLE = (() => {
   return m;
 })();
 
+/**
+ * حروف المدّ (ا و ي): يختلف إثباتها وحذفها بين رسم المصحف والإملاء الحديث والتعرّف («الشفع» تُكتب «الشافعي»). وفي
+ * مستوى «قراءة سريعة» وحده تُحسب زيادتها ونقصها بنصف خطأ (`weak`)؛ وفي غيره خطأٌ كامل: «يلد» مكان «يولد» خطأٌ حقيقي
+ * لا يجوز أن يمرّ (قفلُه اختبار).
+ */
+const WEAK = new Set(['ا', 'و', 'ي']);
+
 /** مسافة التحرير بين كلمتين، ونصف الخطأ للمتقارب. */
-const editDist = (a, b) => {
+const editDist = (a, b, weak = 1) => {
+  const ic = (c) => (WEAK.has(c) ? weak : 1);
   const n = a.length, m = b.length;
-  if (!n) return m;
-  if (!m) return n;
-  let prev = Array.from({ length: m + 1 }, (_, j) => j);
+  if (!n) return [...b].reduce((s, c) => s + ic(c), 0);
+  if (!m) return [...a].reduce((s, c) => s + ic(c), 0);
+  let prev = [0];
+  for (let j = 1; j <= m; j++) prev[j] = prev[j - 1] + ic(b[j - 1]);
   for (let i = 1; i <= n; i++) {
-    const cur = [i];
+    const cur = [prev[0] + ic(a[i - 1])];
     for (let j = 1; j <= m; j++) {
       const sub = a[i - 1] === b[j - 1] ? 0 : (CONFUSABLE.has(a[i - 1] + b[j - 1]) ? 0.4 : 1);
-      cur[j] = Math.min(prev[j - 1] + sub, prev[j] + 1, cur[j - 1] + 1);
+      cur[j] = Math.min(prev[j - 1] + sub, prev[j] + ic(a[i - 1]), cur[j - 1] + ic(b[j - 1]));
     }
     prev = cur;
   }
@@ -61,10 +70,10 @@ const editDist = (a, b) => {
 };
 
 /** تشابه كلمتين من صفرٍ إلى واحد. */
-export const sim = (a, b) => {
+export const sim = (a, b, weak = 1) => {
   if (a === b) return 1;
   const L = Math.max(a.length, b.length);
-  return L ? Math.max(0, 1 - editDist(a, b) / L) : 1;
+  return L ? Math.max(0, 1 - editDist(a, b, weak) / L) : 1;
 };
 
 /**
@@ -85,9 +94,9 @@ const glueLetterNames = (H) => {
   return out.map((x) => x.w);
 };
 
-const simTo = (e, h) => {
-  const s = sim(e, h);
-  return MUQATTAAT.has(e) ? Math.max(s, sim(spelled(e), h)) : s;
+const simTo = (e, h, w = 1) => {
+  const s = sim(e, h, w);
+  return MUQATTAAT.has(e) ? Math.max(s, sim(spelled(e), h, w)) : s;
 };
 
 /** مستويات الصرامة: أدنى تشابهٍ تُقبل به الكلمة. «عادي» يسامح حرفًا متقاربًا (س/ص…) ولا يسامح حرفًا مختلفًا في كلمةٍ دون سبعة أحرف. */
@@ -141,7 +150,8 @@ export const judge = (expected, heardText, { level = 'normal', final = false, so
   if (E.some((w) => MUQATTAAT.has(w))) H = glueLetterNames(H);
   // تعرّف الجوال يكتب المدّ ألفًا في آخر الكلمة («عمّ» تُسمع «عمّا»): يُقبل منه. أما النموذج القرآني (solid) فيكتب
   // برسم المصحف، فالألف الزائدة عنده قراءةٌ مختلفة لا إملاء
-  const sm = (e, h) => (!solid && h.length === e.length + 1 && h.endsWith('ا') && h.startsWith(e) ? 1 : simTo(e, h));
+  const weak = level === 'fast' ? 0.45 : 1;   // «قراءة سريعة»: إثبات حرف المدّ وحذفه نصف خطأ
+  const sm = (e, h) => (!solid && h.length === e.length + 1 && h.endsWith('ا') && h.startsWith(e) ? 1 : simTo(e, h, weak));
   const n = E.length, m = H.length;
   const status = new Array(n).fill('pending');
   if (!n) return { status, ok: 0, firstBad: -1, done: true, reached: -1 };
