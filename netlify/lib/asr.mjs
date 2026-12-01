@@ -26,7 +26,7 @@ const clean = (v) => {
 export const asrConfig = (env = process.env) => {
   const key = clean(env.GEMINI_API_KEY);
   // اسم النموذج قابلٌ للتغيير (ASR_MODEL) إن غُيّر أو أُوقف، دون نشرٍ جديد
-  return key ? { provider: 'gemini', key, model: clean(env.ASR_MODEL) || 'gemini-flash-latest' } : null;
+  return key ? { provider: 'gemini', key, model: clean(env.ASR_MODEL) || 'gemini-4-hydrogen' } : null;
 };
 
 /** مقطعٌ صوتيٌّ سليم الرأس؟ (WAV بـ16 بت، أحاديّ، ١٦ ألفًا): ما عداه لا نرسله لخدمةٍ مدفوعة. */
@@ -48,23 +48,55 @@ const GEMINI_RULES = [
   'أخرج الكلمات فقط، بلا شرحٍ ولا علامات ترقيم ولا أرقام آيات.',
 ].join(' ');
 
+const BASE = 'https://generativelanguage.googleapis.com/v1beta';
+
+/** نصُّ ما كتبه النموذج: من خطواتٍ (Interactions) أو مرشّحين (generateContent). يلفّ جوابه أحيانًا بسياج markdown فيُزال. */
+const textOf = (j) => {
+  const steps = (j?.steps || []).filter((x) => x?.type === 'model_output').flatMap((x) => x.content || []);
+  const parts = steps.length ? steps : (j?.candidates?.[0]?.content?.parts || []);
+  const t = parts.map((x) => (typeof x === 'string' ? x : x?.text || '')).join(' ') || String(j?.output_text || '');
+  return t.replace(/```[a-z]*/gi, ' ').replace(/\s+/g, ' ').trim();
+};
+
+const failure = (res) => { const e = new Error(`asr_${res.status}`); e.status = res.status; return e; };
+
+/**
+ * يُنادى Gemini بواجهة Interactions (نماذج Gemini 4 تتطلّبها بحسب وثائق Google)، فإن رُفض الطلب (٤٠٠ أو ٤٠٤) رجعنا
+ * إلى generateContent القديمة بالنموذج نفسه. وكلاهما بمهلةٍ تحت مهلة دالة Netlify (عشر ثوانٍ) لئلا يُقطع الردّ غامضًا.
+ * وحصّة المجاني (٤٢٩) لا يُعاد لها: إعادة الطلب لا تنفعها.
+ */
 export const transcribe = async (cfg, wavBytes, fetchFn = fetch) => {
-  // تسع ثوانٍ لا أكثر: مهلة دالة Netlify عشر، فما تأخّر يفشل بنظافةٍ فيُعاد المقطع، لا بقطعٍ غامض
-  const res = await fetchFn(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cfg.model)}:generateContent`, {
+  const audio = Buffer.from(wavBytes).toString('base64');
+  const headers = { 'x-goog-api-key': cfg.key, 'content-type': 'application/json' };
+  const ask = 'اكتب ما قاله القارئ في هذا المقطع حرفيًّا.';
+
+  const first = await fetchFn(`${BASE}/interactions`, {
     method: 'POST',
-    headers: { 'x-goog-api-key': cfg.key, 'content-type': 'application/json' },
+    headers: { ...headers, 'api-revision': '2026-05-20' },
+    body: JSON.stringify({
+      model: cfg.model,
+      system_instruction: GEMINI_RULES,
+      input: [{ type: 'text', text: ask }, { type: 'audio', data: audio, mime_type: 'audio/wav' }],
+      // تفكيرٌ أدنى: النسخ لا يحتاج تفكيرًا، وكان «عاليًا» يأخذ عشر ثوانٍ
+      generation_config: { max_output_tokens: 400, thinking_level: 'minimal' },
+    }),
+    signal: AbortSignal.timeout(5500),
+  }).catch(() => null);
+  if (first?.ok) return textOf(await first.json());
+  if (first?.status === 429) throw failure(first);
+
+  const second = await fetchFn(`${BASE}/models/${encodeURIComponent(cfg.model)}:generateContent`, {
+    method: 'POST',
+    headers,
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: GEMINI_RULES }] },
-      contents: [{ role: 'user', parts: [{ inline_data: { mime_type: 'audio/wav', data: Buffer.from(wavBytes).toString('base64') } }, { text: 'اكتب ما قاله القارئ في هذا المقطع حرفيًّا.' }] }],
+      contents: [{ role: 'user', parts: [{ inline_data: { mime_type: 'audio/wav', data: audio } }, { text: ask }] }],
       generationConfig: { temperature: 0, maxOutputTokens: 400 },
     }),
-    signal: AbortSignal.timeout(9000),
+    signal: AbortSignal.timeout(4000),
   });
-  if (!res.ok) { const e = new Error(`asr_${res.status}`); e.status = res.status; throw e; }
-  const j = await res.json();
-  const text = (j?.candidates?.[0]?.content?.parts || []).map((x) => x?.text || '').join(' ');
-  // يلفّ النموذج جوابه أحيانًا بسياجٍ markdown: ما يهمّنا الكلمات وحدها
-  return text.replace(/```[a-z]*/gi, ' ').replace(/\s+/g, ' ').trim();
+  if (!second.ok) throw failure(second);
+  return textOf(await second.json());
 };
 
 /** حدّ استعمالٍ لكل مستخدم: خمسون مقطعًا في الخمس دقائق (جلسةٌ كاملة بضعة عشر). في ذاكرة النسخة فيكفي ردعًا لا حسابًا. */

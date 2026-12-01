@@ -41,12 +41,15 @@ check('بلا مفتاح: asr ترجع ٥٠٣', r.status === 503);
 process.env.GEMINI_API_KEY = ` ${KEY} \n`;
 const sent = [];
 let mode = 'ok';
-const gemBody = { candidates: [{ content: { parts: [{ text: '```\nذلك الكتاب لا ريب فيه\n```' }] } }] };
+const interBody = { id: 'i1', status: 'completed', steps: [{ type: 'thought', content: [{ type: 'text', text: 'تفكير لا يُؤخذ' }] }, { type: 'model_output', content: [{ type: 'text', text: '```\nذلك الكتاب لا ريب فيه\n```' }] }] };
+const candBody = { candidates: [{ content: { parts: [{ text: 'ذلك الكتاب لا ريب فيه' }] } }] };
 globalThis.fetch = async (url, init) => {
   sent.push({ url: String(url), hdr: init.headers || {}, method: init.method || 'GET', body: init.body });
+  const inter = String(url).endsWith('/interactions');
   if (mode === 'fail') return new Response(`{"error":{"message":"${KEY} quota"}}`, { status: 500 });
   if (mode === 'limit') return new Response('{}', { status: 429 });
-  return new Response(JSON.stringify(gemBody), { status: 200 });
+  if (mode === 'old') return inter ? new Response('{}', { status: 400 }) : new Response(JSON.stringify(candBody), { status: 200 });
+  return inter ? new Response(JSON.stringify(interBody), { status: 200 }) : new Response(JSON.stringify(candBody), { status: 200 });
 };
 r = await call({ op: 'asr_info', token: fahd });
 check('مع مفتاح: مفعّلة', r.body.enabled === true);
@@ -60,9 +63,10 @@ check('بلا توكن: ٤٠١', r.status === 401);
 r = await call({ op: 'asr', token: fahd, audio: wav() });
 check('طالبٌ مربوط: يرجع النص بلا سياج markdown', r.status === 200 && r.body.text === 'ذلك الكتاب لا ريب فيه', JSON.stringify(r.body));
 const s = sent[0]; const b = JSON.parse(s.body);
-check('يُنادى Gemini بالمفتاح (مقصوصًا) في ترويسةٍ لا في العنوان', s.url.includes('generativelanguage.googleapis.com') && s.url.includes('gemini-flash-latest:generateContent') && !s.url.includes('gem-key') && s.hdr['x-goog-api-key'] === KEY);
-check('الصوت WAV بـbase64، والحرارة صفر', b.contents[0].parts[0].inline_data.mime_type === 'audio/wav' && b.contents[0].parts[0].inline_data.data.length > 1000 && b.generationConfig.temperature === 0);
-check('التعليمات تمنع التكميل ولا تحمل نصّ آيةٍ', /لا تكمل آيةً/.test(b.systemInstruction.parts[0].text) && !/الكتاب لا ريب/.test(JSON.stringify(b)));
+check('يُنادى Interactions بالمفتاح (مقصوصًا) في ترويسةٍ لا في العنوان', s.url === 'https://generativelanguage.googleapis.com/v1beta/interactions' && !s.url.includes('gem-key') && s.hdr['x-goog-api-key'] === KEY && s.hdr['api-revision'] === '2026-05-20');
+check('النموذج gemini-4-hydrogen بلا بادئة، والتفكير أدنى', b.model === 'gemini-4-hydrogen' && b.generation_config.thinking_level === 'minimal' && b.generation_config.max_output_tokens === 400);
+check('الصوت جزءٌ type=audio بـbase64 وmime_type، ومعه نصّ الطلب', b.input.some((x) => x.type === 'audio' && x.mime_type === 'audio/wav' && x.data.length > 1000) && b.input.some((x) => x.type === 'text'));
+check('التعليمات تمنع التكميل ولا تحمل نصّ آيةٍ', /لا تكمل آيةً/.test(b.system_instruction) && !/الكتاب لا ريب/.test(JSON.stringify(b)));
 check('الرد لا يحمل المفتاح', !JSON.stringify(r.body).includes('gem-key'));
 
 const n0 = sent.length;
@@ -73,9 +77,14 @@ check('مقطعٌ أقصر من ٠٫١ث يُرفض', r.status === 400 && sent.l
 r = await call({ op: 'asr', token: fahd, audio: 'A'.repeat(1_100_000) });
 check('أكبر من الحدّ يُرفض', r.status === 400 && sent.length === n0);
 
-mode = 'limit';
+mode = 'old';
+const n9 = sent.length;
 r = await call({ op: 'asr', token: fahd, audio: wav() });
-check('حصّة Gemini المجانية: ٤٢٩ يفهمها التطبيق (أبطئ)', r.status === 429);
+check('رُفضت Interactions (٤٠٠): يرجع إلى generateContent بالنموذج نفسه', r.status === 200 && r.body.text === 'ذلك الكتاب لا ريب فيه' && sent.length === n9 + 2 && sent[n9 + 1].url.includes('/models/gemini-4-hydrogen:generateContent'), JSON.stringify(sent.slice(n9).map((x) => x.url)));
+mode = 'limit';
+const n10 = sent.length;
+r = await call({ op: 'asr', token: fahd, audio: wav() });
+check('حصّة Gemini المجانية: ٤٢٩ يفهمها التطبيق ولا تُعاد بالقديمة', r.status === 429 && sent.length === n10 + 1);
 mode = 'fail';
 r = await call({ op: 'asr', token: fahd, audio: wav() });
 check('فشل Gemini: ٥٠٢، ولا يخرج المفتاح ولا رسالته', r.status === 502 && !JSON.stringify(r.body).includes('gem-key') && !JSON.stringify(r.body).includes('quota'), JSON.stringify(r.body));
@@ -88,7 +97,7 @@ check('مفتاحٌ بالعربية لا يصلح ترويسةً: غير مفع
 process.env.GEMINI_API_KEY = KEY; process.env.ASR_MODEL = 'gemini-custom-9';
 const n1 = sent.length;
 r = await call({ op: 'asr', token: fahd, audio: wav() });
-check('ASR_MODEL يغيّر النموذج دون نشر', r.status === 200 && sent[n1].url.includes('gemini-custom-9:generateContent'));
+check('ASR_MODEL يغيّر النموذج دون نشر', r.status === 200 && JSON.parse(sent[n1].body).model === 'gemini-custom-9');
 delete process.env.ASR_MODEL;
 
 // حدّ الاستعمال
