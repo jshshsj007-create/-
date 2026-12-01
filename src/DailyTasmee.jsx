@@ -337,16 +337,26 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
     if (r.cursor === r.start) cands = cands.map((c) => trimLead(r.words, r.cursor, c));
     let best = null;
     for (const c of cands) {
-      const a = advance(r.words, r.base, c, { level: r.level, final: false });
+      // بعد (إعادة) تشغيل التعرّف يضيع أول ما قيل قبل أن يبدأ الاستماع: كلماتٌ ناقصةٌ من أول النص لا تُحسب خطأً (clipped)
+      const a = advance(r.words, r.base, c, { level: r.level, final: false, clipped: !!r.fresh });
       const aOk = a.bad < 0, bOk = best && best.bad < 0;
       if (!best || (aOk && !bOk) || (aOk === bOk && a.cursor > best.cursor)) best = a;
     }
     const a = best;
+    const before = r.cursor;
     (a.doubts || []).forEach((d) => r.doubts.add(d));
     if (r.log.length < 80) r.log.push({ t: Date.now() - r.startedAt, fin: !!isFinal, heard: cands.length > 1 ? cands : cands[0], base: r.base, cursor: a.cursor, bad: a.bad });
     if (a.cursor > r.cursor) { r.cursor = a.cursor; setCursor(a.cursor); setBad(-1); }
     if (a.done) { finish(true); return; }
-    if (a.bad < 0) { r.seen = { idx: -1, n: 0 }; r.lastBad = -1; return; }
+    if (a.bad < 0) {
+      r.seen = { idx: -1, n: 0 }; r.lastBad = -1;
+      // جملةٌ انتهت وفيها كلامٌ زائدٌ لم يُطابق شيئًا والمؤشّر ما تحرّك ولا «أعد»: يقعد الطالب يعيد بلا ردّ. مرّتان فنمرّر الكلمة
+      const heardN = cands[0].trim().split(/\s+/).filter(Boolean).length;
+      if (a.cursor > before) r.stallF = 0;
+      else if (isFinal && heardN - (a.cursor - r.base) >= 2) { r.stallF = (r.stallF || 0) + 1; if (r.stallF >= 2) { r.stallF = 0; passWord(r.cursor); r.base = r.cursor; } }
+      return;
+    }
+    r.stallF = 0;
     r.seen = r.seen.idx === a.bad ? { idx: a.bad, n: r.seen.n + 1 } : { idx: a.bad, n: 1 };
     if (!isFinal && r.seen.n < 2) return;
     r.seen = { idx: -1, n: 0 };
@@ -358,7 +368,7 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
     const old = r.rec; r.rec = null;
     try { old?.abort(); } catch { /* مغلق */ }
     beep();
-    say('أَعِدْ', () => { if (R.current.active && !R.current.rec) setTimeout(() => startRec(), 200); });
+    say('أَعِدْ', () => { if (R.current.active && !R.current.rec) setTimeout(() => { R.current.fresh = false; startRec(); }, 200); });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -404,6 +414,7 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
       if (rec !== R.current.rec || !R.current.active) return;
       R.current.recLive = false; setMicLive(false);
       R.current.base = R.current.cursor;
+      R.current.fresh = true;
       setTimeout(() => startRec(), R.current.capFails ? Math.min(700 * R.current.capFails, 3000) : 150);
     };
     try { rec.start(); } catch { setMsg('ما قدرنا نشغّل الميكروفون.'); }
@@ -451,6 +462,7 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
       return;
     }
     setPhase('listen');
+    r.fresh = true;
     startRec();
     // حارسٌ للتعرّف المعلَّق: لم يبدأ الاستماع خلال ٦ث، أو سكن ٢٥ث بلا أي حدث: نُعيد تشغيله من مكان المؤشّر
     clearInterval(r.watchSR);
@@ -460,7 +472,7 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
       if ((!r.recLive && idle > 6000) || idle > 25000) {
         const old = r.rec; r.rec = null;
         try { old.abort(); } catch { /* مغلق */ }
-        r.base = r.cursor; startRec();
+        r.base = r.cursor; r.fresh = true; startRec();
       }
     }, 3000);
   };
