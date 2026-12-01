@@ -54,6 +54,7 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
   const [timing, setTiming] = useState(null);            // { ms, secs } آخر تحليل
   const [slow, setSlow] = useState(false);
   const [doneWords, setDoneWords] = useState(0);
+  const [micLive, setMicLive] = useState(false);          // هل الجهاز يستمع فعلًا الآن (لا «أسمعك» وهو معلَّق)
   const [doubtCount, setDoubtCount] = useState(0);    // مواضع التبس سماعُها فمرّت دون «أعد»: تُراجَع مع الشيخ
   const [reveal, setReveal] = useState([]);              // فهارس الكلمات التي كشفها الطالب بنفسه
   // onSave يتغيّر مع كل رسم (يحمل بيانات التطبيق وقتها): الدوال المحفوظة بلا اعتماديات تُحفظ عبر مرجعٍ لئلا تحفظ فوق بياناتٍ أقدم
@@ -116,8 +117,9 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
 
   /** ينطق ثم يستأنف الاستماع. السماع أثناء النطق يخلط صوتَ الوكيل بصوت الطالب (والجوال يحجز الميكروفون عن النطق). */
   const say = (text, then) => {
-    const done = (() => { let d = false; return () => { if (!d) { d = true; then?.(); } }; })();
+    const done = (() => { let d = false; return () => { if (!d) { d = true; R.current.saying = false; then?.(); } }; })();
     if (!R.current.speak) { done(); return; }
+    R.current.saying = true;
     try {
       const synth = window.speechSynthesis;
       const u = new SpeechSynthesisUtterance(text);
@@ -137,7 +139,7 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
     try { r.rec?.abort(); } catch { /* مغلق */ }
     r.rec = null;
     try { r.closeMic?.(); } catch { /* مغلق */ }
-    clearInterval(r.watch);
+    clearInterval(r.watch); clearInterval(r.watchSR);
     r.closeMic = null; r.seg = null; r.queue = []; r.pending = []; r.muted = false;
     setBusy(false); setLvl(0);
   };
@@ -365,9 +367,13 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
     if (!r.active) return;
     const rec = test?.makeRec ? test.makeRec() : new SR();
     rec.lang = 'ar-SA'; rec.continuous = true; rec.interimResults = true; rec.maxAlternatives = 4;
-    r.rec = rec;
+    r.rec = rec; r.recEvent = Date.now(); r.recLive = false; setMicLive(false);
+    // الآيفون يترك التعرّف أحيانًا معلَّقًا بلا صوتٍ ولا خطأ، ويبقى مكتوبًا «أسمعك»: نُظهر الحقيقة (متى بدأ الاستماع فعلًا)
+    const live = () => { if (rec !== R.current.rec) return; R.current.recEvent = Date.now(); R.current.recLive = true; setMicLive(true); };
+    rec.onaudiostart = live; rec.onsoundstart = live; rec.onspeechstart = live;
     rec.onresult = (ev) => {
       if (rec !== R.current.rec) return;
+      live();
       if (R.current.capFails) { R.current.capFails = 0; setMsg(''); }
       R.current.heardOnce = true;
       const n = ev.results.length;
@@ -396,6 +402,7 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
     // يتوقف التعرّف من نفسه عند الصمت أو بعد مدة: نستأنف من حيث وصل المؤشّر لا من أول الكلام
     rec.onend = () => {
       if (rec !== R.current.rec || !R.current.active) return;
+      R.current.recLive = false; setMicLive(false);
       R.current.base = R.current.cursor;
       setTimeout(() => startRec(), R.current.capFails ? Math.min(700 * R.current.capFails, 3000) : 150);
     };
@@ -445,6 +452,17 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
     }
     setPhase('listen');
     startRec();
+    // حارسٌ للتعرّف المعلَّق: لم يبدأ الاستماع خلال ٦ث، أو سكن ٢٥ث بلا أي حدث: نُعيد تشغيله من مكان المؤشّر
+    clearInterval(r.watchSR);
+    r.watchSR = setInterval(() => {
+      if (!r.active || r.engine !== 'fast' || !r.rec || r.saying) return;
+      const idle = Date.now() - (r.recEvent || 0);
+      if ((!r.recLive && idle > 6000) || idle > 25000) {
+        const old = r.rec; r.rec = null;
+        try { old.abort(); } catch { /* مغلق */ }
+        r.base = r.cursor; startRec();
+      }
+    }, 3000);
   };
 
   /** تقرير لصاحب الاختبار: ما سمعه الجهاز فعلًا وقرارُ كل خطوة. لا يُحفظ ولا يُرسل: يُنسخ ليلصقه صاحبه حيث يشاء. */
@@ -561,7 +579,7 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
         <div className="bg-white rounded-2xl border border-slate-100 p-4" data-testid="daily-listen">
           <div className="flex items-center justify-between mb-2">
             <div className="flex items-center gap-2 text-sm font-bold text-slate-700">
-              <span className="w-3 h-3 rounded-full bg-red-500 animate-pulse" /> {busy ? 'أحلّل…' : 'أسمعك…'} {SURAHS[surah - 1]}{auto ? '' : ` (${from}–${to})`}
+              <span className="w-3 h-3 rounded-full bg-red-500 animate-pulse" /> {busy ? 'أحلّل…' : (R.current.engine === 'accurate' || micLive ? 'أسمعك…' : 'جارٍ تشغيل الميكروفون… انتظر لحظة')} {SURAHS[surah - 1]}{auto ? '' : ` (${from}–${to})`}
             </div>
             <div className="text-xs text-slate-400" data-testid="daily-progress">{waiting ? 'اقرأ من أي آية' : `${cursor - start} من ${adad(span, WORD)}`}</div>
           </div>
