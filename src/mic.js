@@ -33,7 +33,7 @@ export const resample = (x, from, to = 16000) => {
  *    السابق، فلا تضيع منه ولا من الذي بعده.
  *  - وإن بلغ المقطع أقصاه قبل وقفة (قراءةٌ متّصلة) قطعناه عند أخفت لحظةٍ في آخر ثانيةٍ ونصف لا عند الحدّ الأصمّ.
  */
-export const createSegmenter = ({ rate, onSegment, onLevel, silenceMs = 600, minSpeechMs = 350, maxMs = 12000, preRollMs = 350, softAfterMs = 5000, softSilenceMs = 300 }) => {
+export const createSegmenter = ({ rate, onSegment, onLevel, silenceMs = 600, minSpeechMs = 350, maxMs = 8000, preRollMs = 350, softAfterMs = 5000, softSilenceMs = 300 }) => {
   let floor = 0.0015, speaking = false, silence = 0, speech = 0, total = 0;
   let chunks = [], pre = [];          // عناصرها { b: كتلة الصوت، r: شدّتها }
   const ms = (n) => (n / rate) * 1000;
