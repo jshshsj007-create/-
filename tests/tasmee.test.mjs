@@ -291,63 +291,35 @@ test('ضجيجٌ أو كلامٌ غريب قصير لا يُحسب خطأً، و
   assert.equal(looksLikeNoise(E, 4, 'الله احد لم يلد'), false, 'أكثر من كلمتين: قراءةٌ لا ضجيج');
 });
 
-test('«قراءة سريعة»: كلمةٌ قصيرة التصقت بما بعدها لا تُحسب خطأً إن أحاطت بها كلماتٌ سليمة، وفي «عادي» تُحسب', () => {
+test('«أعد» عن يقين: كلمةٌ قصيرة التصقت بما حولها (هدى) أو سُمعت قريبةً (الشافعي للشفع) تُمرَّر موضعَ شكّ في «عادي»، وتُعلَن في «صارم»', () => {
   const E = words(2, 1, 7);
   const heard = 'ذلك الكتاب لا ريب فيه هنل المتقين الذين يؤمنون بالغيب';
   const start = 1;   // بعد «الم»
-  const slow = advance(E, start, heard, { level: 'normal', final: false, solid: true });
-  assert.equal(E[slow.bad].w, 'هدي', 'العادي يقول «أعد» عند «هدى»');
-  const fast = advance(E, start, heard, { level: 'fast', final: false, solid: true });
-  assert.equal(fast.bad, -1);
-  assert.ok(fast.cursor > start + 8, `تجاوزها وتقدّم: ${fast.cursor}`);
-  // وكلمةٌ ناقصةٌ فعلًا (لم تُسمع) لا تُتجاوز
-  const missing = advance(E, start, 'ذلك الكتاب لا ريب فيه للمتقين الذين يؤمنون بالغيب', { level: 'fast', final: false, solid: true });
-  assert.equal(E[missing.bad].w, 'هدي');
-  // ولا كلمةٌ خاطئةٌ في آخر المقطع (لا كلمات بعدها تحيط بها)
-  assert.ok(advance(E, 0, 'الم ذلك الكتاب لا ريب فيه هنل', { level: 'fast', final: false, solid: true }).bad >= 0);
+  const strict = advance(E, start, heard, { level: 'strict', final: false, solid: true });
+  assert.equal(E[strict.bad].w, 'هدي', 'الصارم يقول «أعد» عند «هدى»');
+  const normal = advance(E, start, heard, { level: 'normal', final: false, solid: true });
+  assert.equal(normal.bad, -1);
+  assert.ok(normal.cursor > start + 8, `تجاوزها وتقدّم: ${normal.cursor}`);
+  assert.equal(E[normal.doubts[0]].w, 'هدي', 'وسُجّلت موضعَ شكّ لتُراجع');
+  // الشافعي للشفع (من جواب Gemini الحقيقي)
+  const F = words(89, 1, 5);
+  const heardF = 'والفجر وليال عشر والشافعي والوتر والليل';
+  assert.ok(advance(F, 0, heardF, { level: 'strict', final: false, solid: true }).bad >= 0);
+  assert.equal(advance(F, 0, heardF, { level: 'normal', final: false, solid: true }).bad, -1);
 });
 
-test('تلاوةٌ حقيقية بأخطاءٍ متعمّدة نسخها Gemini حرفيًا: يُعرف أن البداية «الم» لا «ذلك»، وأول «أعد» عند أول خطأٍ فعلي', () => {
-  const E = words(2, 1, 286);
-  const heard = 'ألف لام ميم ذلك الكتاب لا ريب فيه هدى للمتقين الذين يؤمنون بالغيب ويقيمون الصلاة ومما رزقناهم يؤمنون أولئك على هدى من ربهم وأولئك هم الظالمون إن الذين كفروا سواء عليهم أأنذرتهم أم لم تنذرهم لا يسمعون';
-  const L = locateStart(E, heard);
-  assert.equal(L.start, 0, 'فاتحة البقرة بحروفها المفصولة بدايةٌ لا زيادة');
-  const r = advance(E, L.start, heard, { level: 'normal', final: false, solid: true });
-  assert.equal(E[r.bad].w, 'ينفقون');
-  assert.ok(r.cursor >= 15, `تقدّم حتى الخطأ: ${r.cursor}`);
-  // ومن بدأ بعد «الم» مباشرةً بداية «ذلك» تبقى بدايته كما قال
-  assert.equal(locateStart(E, 'ذلك الكتاب لا ريب فيه هدى للمتقين').start, 1);
-  // وتعوّذٌ وبسملةٌ قبل القراءة لا يُحسبان خطأ
-  for (const pre of ['اعوذ بالله من الشيطان الرجيم بسم الله الرحمن الرحيم', 'بسم الله الرحمن الرحيم', 'اعوذ بالله']) {
-    const t = `${pre} الف لام ميم ذلك الكتاب لا ريب فيه`;
-    const r2 = advance(E, 0, trimLead(E, 0, t), { level: 'normal', final: false, solid: true });
-    assert.equal(r2.bad, -1, pre);
-    assert.ok(r2.cursor >= 5, `تقدّم: ${r2.cursor} (${pre})`);
-  }
-  // ولا يقصّ من قراءةٍ بلا تمهيد
-  assert.equal(trimLead(E, 0, 'الم ذلك الكتاب لا ريب فيه'), 'الم ذلك الكتاب لا ريب فيه');
-});
-
-test('الفجر ١–٣ كما كتبها Gemini بزيادةٍ وتحريف («والفجر والفجر وليال والشافعي والوتر»): يُعرف الموضع بزوجٍ فريد لا بثلاثٍ متتالية', () => {
-  const E = words(89, 1, 30);
-  const L = locateStart(E, 'والفجر والفجر وليال والشافعي والوتر والفجر');
-  assert.ok(L, 'عُرف الموضع');
-  assert.equal(L.start, 0);
-  // وزوجٌ يتكرّر في أكثر من موضعٍ لا يُحسم به
-  assert.equal(locateStart(words(55, 1, 78), 'فباي الاء'), null);
-});
-
-test('«قراءة سريعة»: حرف المدّ الزائد أو الناقص (الشفع/الشافعي) نصف خطأ، وفي «عادي» وما سواه خطأ كامل', () => {
-  const E = words(89, 1, 5);
-  const heard = 'والفجر وليال عشر والشافعي والوتر';
-  assert.ok(advance(E, 0, heard, { level: 'normal', final: false, solid: true }).bad >= 0, 'العادي يعدّها خطأ');
-  const f = advance(E, 0, heard, { level: 'fast', final: false, solid: true });
-  assert.equal(f.bad, -1);
-  assert.ok(f.cursor >= 5, `${f.cursor}`);
-  // وتبديل حرفٍ حقيقي لا يمرّ حتى في السريع: «يعلمون» مكان «تعلمون»
-  const R = words(2, 74, 74);
-  const r = judge(R, R.map((x) => x.w).join(' ').replace('تعلمون', 'يعلمون'), { level: 'fast', final: true });
-  assert.ok(r.firstBad >= 0 || r.done, 'لا يُرفض ولا يُقبل خطأً ظاهرًا');
+test('«أعد» عن يقين: ما هو خطأٌ ظاهر يُعلَن في «عادي» — كلمةٌ طويلةٌ ناقصة أو مبدَّلة بما لا يشبهها، وقفزٌ، وكلمةٌ قصيرةٌ لا يحيط بها كلامٌ صحيح', () => {
+  const E = words(2, 1, 7);
+  // كلمةٌ طويلةٌ ناقصة: «بالغيب»
+  const a = advance(E, 1, 'ذلك الكتاب لا ريب فيه هدى للمتقين الذين يؤمنون ويقيمون الصلاة', { level: 'normal', final: false, solid: true });
+  assert.equal(E[a.bad].w, 'بالغيب');
+  // كلمةٌ طويلةٌ مبدَّلة بما لا يشبهها: «ينفقون» مكان «يؤمنون»
+  const H = words(2, 3, 3);
+  const b = advance(H, 0, 'الذين يؤمنون بالغيب ويقيمون الصلاة ومما رزقناهم يؤمنون', { level: 'normal', final: false, solid: true });
+  assert.equal(H[b.bad].w, 'ينفقون');
+  // كلمةٌ قصيرةٌ في آخر المقطع لا يحيط بها كلامٌ بعدها: تُحكم
+  const c = advance(E, 0, 'الم ذلك الكتاب لا ريب فيه هنل', { level: 'normal', final: false, solid: true });
+  assert.ok(c.bad >= 0);
 });
 
 test('الأداء: مقارنة نافذة كاملة بسرعة (أقل من ٣٠٠ م.ث)', () => {

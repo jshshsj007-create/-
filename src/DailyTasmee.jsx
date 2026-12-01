@@ -18,7 +18,7 @@ import { createSegmenter, resample, openMic, wavBase64 } from './mic.js';
 const SR = typeof window !== 'undefined' ? (window.SpeechRecognition || window.webkitSpeechRecognition) : null;
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 const WORD = ['كلمة', 'كلمتين', 'كلمات', 'كلمة'];
-const LEVEL_LABEL = { normal: 'عادي', fast: 'قراءة سريعة', strict: 'صارم' };
+const LEVEL_LABEL = { normal: 'عادي', strict: 'صارم' };
 
 const dayText = (ts) => {
   try { return new Date(ts).toLocaleDateString('ar-SA-u-nu-latn', { day: 'numeric', month: 'short' }); } catch { return ''; }
@@ -54,13 +54,14 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
   const [timing, setTiming] = useState(null);            // { ms, secs } آخر تحليل
   const [slow, setSlow] = useState(false);
   const [doneWords, setDoneWords] = useState(0);
+  const [doubtCount, setDoubtCount] = useState(0);    // مواضع التبس سماعُها فمرّت دون «أعد»: تُراجَع مع الشيخ
   const [reveal, setReveal] = useState([]);              // فهارس الكلمات التي كشفها الطالب بنفسه
   // onSave يتغيّر مع كل رسم (يحمل بيانات التطبيق وقتها): الدوال المحفوظة بلا اعتماديات تُحفظ عبر مرجعٍ لئلا تحفظ فوق بياناتٍ أقدم
   const saveRef = useRef(onSave);
   saveRef.current = onSave;
 
   // أحوالٌ تتغيّر أسرع مما يُرسم: في مراجع لا في حالة
-  const R = useRef({ rec: null, active: false, base: 0, cursor: 0, repeats: 0, hints: 0, words: [], startedAt: 0, level: 'normal', practice: false, speak: true, surah: 112, from: 1, to: 4, ctx: null, voice: null, log: [], seen: { idx: -1, n: 0 }, eng: null, closeMic: null, seg: null, epoch: 0, muted: false, queue: [], processing: false, lvl: 0, rt: [], engine: 'fast', auto: false, located: true, start: 0 });
+  const R = useRef({ rec: null, active: false, base: 0, cursor: 0, repeats: 0, hints: 0, words: [], startedAt: 0, level: 'normal', practice: false, speak: true, surah: 112, from: 1, to: 4, ctx: null, voice: null, log: [], seen: { idx: -1, n: 0 }, eng: null, closeMic: null, seg: null, epoch: 0, muted: false, queue: [], processing: false, lvl: 0, rt: [], doubts: new Set(), engine: 'fast', auto: false, located: true, start: 0 });
 
   useEffect(() => {
     if (quran) return undefined;
@@ -167,7 +168,7 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
           ms: Date.now() - r.startedAt,
         });
       }
-      setFrom(sm.from); setTo(sm.to); setDoneWords(sm.words);
+      setFrom(sm.from); setTo(sm.to); setDoneWords(sm.words); setDoubtCount(r.doubts?.size || 0);
       setPhase('done');
     } else setPhase('stopped');
   };
@@ -199,6 +200,7 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
     // ما قيل قبل القراءة (تعوّذ، بسملة) ليس منها: يُقصّ من أول النصّ ما دام المؤشّر لم يتقدّم بعد
     if (r.cursor === r.start) text = trimLead(r.words, r.cursor, text);
     const a = advance(r.words, r.cursor, text, { level: r.level, final: false, solid });
+    (a.doubts || []).forEach((d) => r.doubts.add(d));
     if (r.log.length < 80) r.log.push({ t: Date.now() - r.startedAt, mode: 'acc', solid, secs: Math.round(secs * 10) / 10, ms, heard: text, base: r.cursor, cursor: a.cursor, bad: a.bad, rt: Math.round((ms / (secs * 1000)) * 100) / 100 });
     if (a.cursor > r.cursor) { r.cursor = a.cursor; setCursor(a.cursor); setBad(-1); }
     if (a.done) { finish(true); return; }
@@ -265,6 +267,7 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
       if (!best || (aOk && !bOk) || (aOk === bOk && a.cursor > best.cursor)) best = a;
     }
     const a = best;
+    (a.doubts || []).forEach((d) => r.doubts.add(d));
     if (r.log.length < 80) r.log.push({ t: Date.now() - r.startedAt, fin: !!isFinal, heard: cands.length > 1 ? cands : cands[0], base: r.base, cursor: a.cursor, bad: a.bad });
     if (a.cursor > r.cursor) { r.cursor = a.cursor; setCursor(a.cursor); setBad(-1); }
     if (a.done) { finish(true); return; }
@@ -319,7 +322,7 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
     const acc = useServer;
     if (!acc && !SR && !test?.makeRec) { setMsg('هذا المتصفح لا يدعم التعرّف على الكلام. جرّب Chrome على أندرويد، أو Safari على آيفون حديث.'); return; }
     const r = R.current;
-    Object.assign(r, { words: E, base: 0, cursor: 0, repeats: 0, hints: 0, startedAt: Date.now(), level, practice, speak, surah, from, to, active: true, engine: acc ? 'accurate' : 'fast', fails: 0, auto, located: !auto, start: 0, epoch: 0, queue: [], muted: false, log: [], seen: { idx: -1, n: 0 } });
+    Object.assign(r, { words: E, base: 0, cursor: 0, repeats: 0, hints: 0, startedAt: Date.now(), level, practice, speak, surah, from, to, active: true, engine: acc ? 'accurate' : 'fast', fails: 0, doubts: new Set(), auto, located: !auto, start: 0, epoch: 0, queue: [], muted: false, log: [], seen: { idx: -1, n: 0 } });
     setWords(E); setStart(0); setDoneWords(0); setCursor(0); setBad(-1); setReveal([]); setHeard(''); setRepeats(0); setHints(0); setMsg('');
     // من نقرة الطالب: وحدها تُفتح فيها الصوتيات على الجوال، فنهيّئ النبرة والنطق هنا لا عند أول «أعد»
     try {
@@ -440,7 +443,7 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
                   className={`flex-1 px-3 py-2 rounded-xl text-sm font-semibold border ${level === k ? 'bg-brand-600 text-white border-brand-600' : 'border-slate-200 text-slate-600'}`}>{l}</button>
               ))}
             </div>
-            <div className="text-[11px] text-slate-400 mt-1 leading-5">«صارم» لا يقبل إلا ما طابق المصحف حرفًا بحرف، وقد يقول «أعد» لقراءةٍ صحيحة إذا أخطأ الجهاز في السمع. و«قراءة سريعة» لمن يقرأ بسرعةٍ فتلتصق الكلمات القصيرة (كـ«هدى للمتقين»): يتجاوز الكلمة القصيرة التي لم يسمعها جيدًا إذا أحاطت بها كلماتٌ صحيحة، فيقلّ «أعد» الخطأ، لكنه قد يفوته تبديلُ كلمةٍ قصيرة.</div>
+            <div className="text-[11px] text-slate-400 mt-1 leading-5">«عادي» لا يقول «أعد» إلا عن يقين: كلمةٌ ناقصةٌ أو مبدَّلةٌ بما لا يشبهها أو آيةٌ متروكة. وما التبس سماعُه (كلمةٌ قصيرةٌ التصقت بجاراتها في القراءة السريعة، أو سُمعت قريبةً) يمرّره ويحسبه «موضع شكّ» يُراجَع مع الشيخ، فلا يملّك بأخطاءٍ كاذبة. و«صارم» يُعلن كل اختلاف، وقد يقول «أعد» لقراءةٍ صحيحة إذا أخطأ السماع.</div>
           </div>
 
           <label className="flex items-center gap-2 text-sm text-slate-600"><input type="checkbox" checked={speak} onChange={(e) => setSpeak(e.target.checked)} /> ينطق الوكيل «أعد» بصوت</label>
@@ -517,6 +520,7 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
           <div className="w-12 h-12 rounded-full bg-green-600 text-white flex items-center justify-center mx-auto mb-2"><Check size={26} /></div>
           <div className="text-green-800 font-extrabold text-lg">أحسنت! أتممتَ المدى</div>
           <div className="text-sm text-green-700 mt-1">{SURAHS[surah - 1]} ({from}–{to}) · {adad(doneWords || words.length, WORD)} · {repeats ? `أعدتَ ${adad(repeats, 'time')}` : 'بلا إعادة'}{hints ? ` · تلميحات ${hints}` : ''}</div>
+          {doubtCount > 0 && <div className="text-xs text-amber-700 mt-2" data-testid="daily-doubts">مواضع لم أتأكد من سماعها: {doubtCount}. راجعها مع الشيخ.</div>}
           {practice && <div className="text-xs text-slate-500 mt-2">كانت تجربة، فلم تُحفظ.</div>}
           {practice && (
             <div className="mt-3">

@@ -154,7 +154,8 @@ export const judge = (expected, heardText, { level = 'normal', final = false, so
   const sm = (e, h) => (!solid && h.length === e.length + 1 && h.endsWith('ا') && h.startsWith(e) ? 1 : simTo(e, h, weak));
   const n = E.length, m = H.length;
   const status = new Array(n).fill('pending');
-  if (!n) return { status, ok: 0, firstBad: -1, done: true, reached: -1 };
+  const simv = new Array(n).fill(null);   // أفضل تشابهٍ حاذى الكلمة: يفرّق خطأً ظاهرًا من التباسِ سماع
+  if (!n) return { status, simv, ok: 0, firstBad: -1, done: true, reached: -1 };
 
   // dp[i][j]: أدنى كلفةٍ لمحاذاة أول i متوقَّعة بأول j مسموعة
   const dp = Array.from({ length: n + 1 }, () => new Float64Array(m + 1));
@@ -195,16 +196,16 @@ export const judge = (expected, heardText, { level = 'normal', final = false, so
     const mv = back[i][j];
     if (mv === 1) {
       const s = sm(E[i - 1], H[j - 1]);
-      status[i - 1] = s >= theta ? 'ok' : 'wrong';
+      status[i - 1] = s >= theta ? 'ok' : 'wrong'; simv[i - 1] = s;
       matched[i - 1] = true; i--; j--;
-    } else if (mv === 2) { status[i - 1] = 'missing'; i--; }
+    } else if (mv === 2) { status[i - 1] = 'missing'; simv[i - 1] = 0; i--; }
     else if (mv === 3) { j--; }
     else if (mv === 4) {
       const s = sm(E[i - 1], H[j - 2] + H[j - 1]);
-      status[i - 1] = s >= theta ? 'ok' : 'wrong'; matched[i - 1] = true; i--; j -= 2;
+      status[i - 1] = s >= theta ? 'ok' : 'wrong'; simv[i - 1] = s; matched[i - 1] = true; i--; j -= 2;
     } else {
       const s = Math.min(sm(E[i - 2] + E[i - 1], H[j - 1]), 1);
-      status[i - 1] = status[i - 2] = s >= theta ? 'ok' : 'wrong'; matched[i - 1] = matched[i - 2] = true; i -= 2; j--;
+      status[i - 1] = status[i - 2] = s >= theta ? 'ok' : 'wrong'; simv[i - 1] = simv[i - 2] = s; matched[i - 1] = matched[i - 2] = true; i -= 2; j--;
     }
   }
   for (let k = n - 1; k >= 0; k--) if (matched[k]) { reached = k; break; }
@@ -213,7 +214,7 @@ export const judge = (expected, heardText, { level = 'normal', final = false, so
 
   const ok = status.filter((s) => s === 'ok').length;
   const firstBad = status.findIndex((s) => s === 'wrong' || s === 'missing');
-  return { status, ok, firstBad, done: ok === n, reached };
+  return { status, simv, ok, firstBad, done: ok === n, reached };
 };
 
 /** بلا «ال» التعريف: «صمد» تُسمع لـ«الصمد» ولا تعني الحذف عند من يقارن الجذر. */
@@ -265,18 +266,33 @@ export const advance = (expected, cursor, heardText, opts = {}) => {
   const rest = expected.slice(cursor, cursor + WINDOW);
   if (!rest.length) return { cursor, bad: -1, done: true, status: [] };
   const r = judge(rest, heardText, opts);
-  // كلمةٌ قصيرة (أربعة أحرف فأقل) اختلط نطقُها بما حولها في القراءة السريعة («هدى للمتقين» تُسمع «هنل المتقين»)
-  // وبعدها وقبلها كلماتٌ سليمة: ليست خطأً في القراءة بل عجزَ سماع. نتجاوزها ولا نقول «أعد» — في مستوى «القراءة السريعة»
-  // وحده: فالتساهل يُفوّت قرابة سُدس التبديلات الحقيقية للكلمات القصيرة (قِيس)، فلا يُفرض على من يقرأ على مهله.
-  // أما الكلمة الناقصة
-  // (لم تُسمع أصلًا) أو المتبدّلة بين كلماتٍ لا تحيط بها كلماتٌ سليمة فتُحكم كما كانت.
-  const slurred = (i) => r.status[i] === 'wrong' && rest[i].w.length <= 4 && r.status[i + 1] === 'ok' && r.status[i + 2] === 'ok'
-    && (i === 0 ? cursor > 0 : r.status[i - 1] === 'ok');
+  /**
+   * «أعد» لا تُقال إلا عن يقين: الطالب يسمّع كل يومٍ، و«أعد» كاذبةٌ واحدةٌ تضيّع الثقة وتُملّه فيترك. فما كان خطأً ظاهرًا
+   * (كلمةٌ طويلةٌ ناقصة، أو كلمةٌ طويلةٌ مبدَّلة بما لا يشبهها، أو آيةٌ مقفوزٌ عنها) يُعلَن؛ وما كان التباسَ سماعٍ يُمرَّر
+   * ويُعدّ «موضعَ شكّ» لا خطأ: كلمةٌ ما حاذاها شيءٌ يشبهها لكنها قصيرة (ثلاثة أحرف فأقل: «هدى»، «عشر» تُلتصق وتُسقط)،
+   * أو سُمعت قريبةً (تشابه ٠٫٥ فأكثر: «الشافعي» للـ«الشفع»). وهذا يُفوّت قليلًا من التبديلات القريبة، ويبقى مستوى
+   * «صارم» لمن أراد كل شيء. وكل ما مُرّر يُرجَع في `doubts` ليُراجع مع الشيخ.
+   */
+  const tiered = opts.level !== 'strict';
+  const letters = (i) => rest[i].w.length;   // بـ«ال» التعريف: «الصمد» طويلة، و«هدى» و«عشر» قصيرتان
+  const weak = (i) => {
+    const st = r.status[i];
+    if (st === 'wrong') return (r.simv[i] ?? 0) >= 0.5 || letters(i) <= 3;
+    if (st === 'missing') return letters(i) <= 3;
+    return false;
+  };
+  // لا يُمرَّر موضع شكٍّ إلا وهو بين كلماتٍ صحيحة (قبله وبعده): يدلّ أن الطالب يقرأ هنا. فإن لم يُحاطَ بها كان ضجيجًا
+  // أو قفزًا إلى موضعٍ آخر، وتُحكم الكلمة كما كانت. (وأول المقطع يكفيه ما بعده إن كان المؤشّر قد تقدّم.)
+  const doubts = [];
+  const around = (i) => r.status[i + 1] === 'ok' && (i === 0 ? cursor > 0 : r.status[i - 1] === 'ok');
   let k = 0;
-  while (k < r.status.length && (r.status[k] === 'ok' || (opts.level === 'fast' && slurred(k)))) k++;
+  while (k < r.status.length && (r.status[k] === 'ok' || (tiered && weak(k) && around(k)))) {
+    if (r.status[k] !== 'ok') { doubts.push(cursor + k); r.status[k] = 'ok'; }   // يُعدّ مقروءًا لتصحّ «around» لما بعده
+    k++;
+  }
   const next = cursor + k;
-  if (next >= expected.length) return { cursor: next, bad: -1, done: true, status: r.status };
-  if (k >= r.status.length) return { cursor: next, bad: -1, done: false, status: r.status };
+  if (next >= expected.length) return { cursor: next, bad: -1, done: true, status: r.status, doubts };
+  if (k >= r.status.length) return { cursor: next, bad: -1, done: false, status: r.status, doubts };
   const st = r.status[k];
   let bad = -1;
   if (st === 'wrong' || st === 'missing') {
@@ -287,7 +303,7 @@ export const advance = (expected, cursor, heardText, opts = {}) => {
   }
   // لم يثبت شيءٌ عند المؤشّر (ينتظر، أو حاذى الضجيجَ بكلماتٍ بعيدة): قد يكون قفز
   if (bad < 0 && st !== 'ok' && jumped(expected, next, heardText, opts.level, k, rest.length)) bad = next;
-  return { cursor: next, bad, done: false, status: r.status };
+  return { cursor: next, bad, done: false, status: r.status, doubts };
 };
 
 /**
