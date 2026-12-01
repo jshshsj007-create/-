@@ -48,6 +48,7 @@ globalThis.fetch = async (url, init) => {
   const inter = String(url).endsWith('/interactions');
   if (mode === 'fail') return new Response(`{"error":{"message":"${KEY} quota"}}`, { status: 500 });
   if (mode === 'limit') return new Response('{}', { status: 429 });
+  if (mode === 'prefixed') return inter && !JSON.parse(init.body).model.startsWith('models/') ? new Response('{"error":{"message":"model not found"}}', { status: 404 }) : new Response(JSON.stringify(interBody), { status: 200 });
   if (mode === 'old') return inter ? new Response('{}', { status: 400 }) : new Response(JSON.stringify(candBody), { status: 200 });
   return inter ? new Response(JSON.stringify(interBody), { status: 200 }) : new Response(JSON.stringify(candBody), { status: 200 });
 };
@@ -80,14 +81,18 @@ check('أكبر من الحدّ يُرفض', r.status === 400 && sent.length ===
 mode = 'old';
 const n9 = sent.length;
 r = await call({ op: 'asr', token: fahd, audio: wav() });
-check('رُفضت Interactions (٤٠٠): يرجع إلى generateContent بالنموذج نفسه', r.status === 200 && r.body.text === 'ذلك الكتاب لا ريب فيه' && sent.length === n9 + 2 && sent[n9 + 1].url.includes('/models/gemini-4-hydrogen:generateContent'), JSON.stringify(sent.slice(n9).map((x) => x.url)));
+check('رُفضت Interactions بالصيغتين (٤٠٠): يرجع إلى generateContent بالنموذج نفسه', r.status === 200 && r.body.text === 'ذلك الكتاب لا ريب فيه' && sent.length === n9 + 3 && sent[n9 + 2].url.includes('/models/gemini-4-hydrogen:generateContent'), JSON.stringify(sent.slice(n9).map((x) => x.url)));
+mode = 'prefixed';
+const n11 = sent.length;
+r = await call({ op: 'asr', token: fahd, audio: wav() });
+check('رُفض الاسم البسيط (٤٠٠): يجرَّب «models/...» في Interactions قبل القديمة', r.status === 200 && sent.length === n11 + 2 && JSON.parse(sent[n11 + 1].body).model === 'models/gemini-4-hydrogen', JSON.stringify(sent.slice(n11).map((x) => [x.url.split('/').pop(), JSON.parse(x.body).model])));
 mode = 'limit';
 const n10 = sent.length;
 r = await call({ op: 'asr', token: fahd, audio: wav() });
 check('حصّة Gemini المجانية: ٤٢٩ يفهمها التطبيق ولا تُعاد بالقديمة', r.status === 429 && sent.length === n10 + 1);
 mode = 'fail';
 r = await call({ op: 'asr', token: fahd, audio: wav() });
-check('فشل Gemini: ٥٠٢، ولا يخرج المفتاح ولا رسالته', r.status === 502 && !JSON.stringify(r.body).includes('gem-key') && !JSON.stringify(r.body).includes('quota'), JSON.stringify(r.body));
+check('فشل Gemini: ٥٠٢ مع رمز الخدمة وسطرٍ من رسالتها، والمفتاح محجوب', r.status === 502 && r.body.status === 500 && /quota/.test(r.body.detail) && !JSON.stringify(r.body).includes('gem-key') && /\[مفتاح\]/.test(r.body.detail), JSON.stringify(r.body));
 mode = 'ok';
 
 // مفتاحٌ لا يصلح ترويسةً (عربي) أو اسم نموذجٍ مخصّص

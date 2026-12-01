@@ -229,7 +229,10 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
         setMsg('أبطئ قليلًا بين المقاطع.');
       } else if (!res.ok) {
         r.fails = (r.fails || 0) + 1;
-        setMsg(r.fails >= 3 ? 'الخدمة لا تستجيب. تأكد من الإنترنت أو استعمل «سريع».' : 'تعذّر تحليل المقطع، أعد قراءته.');
+        // في «تجربة» يُكشف سبب الفشل (رمز الخدمة وسطرٌ من رسالتها) ليُصلَّح؛ وللطالب رسالةٌ بسيطة
+        const why = r.practice && res.body?.status !== undefined ? ` [${res.status}/${res.body.status}${res.body.detail ? `: ${res.body.detail}` : ''}]` : '';
+        if (r.log.length < 80) r.log.push({ t: Date.now() - r.startedAt, mode: 'acc', error: res.status, upstream: res.body?.status, detail: res.body?.detail || '' });
+        setMsg((r.fails >= 3 ? 'الخدمة لا تستجيب. تأكد من الإنترنت أو استعمل «سريع».' : 'تعذّر تحليل المقطع، أعد قراءته.') + why);
       } else {
         r.fails = 0; setMsg('');
         const text = String(res.body?.text || '').trim();

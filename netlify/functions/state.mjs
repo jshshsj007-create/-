@@ -1583,7 +1583,8 @@ export default async (req) => {
     } catch (e) {
       // لا نُرجع نصَّ الخطأ: قد يحمل ما لا نريده يصل المتصفح
       if (e?.status === 429) return json({ error: 'slow_down' }, 429);   // حصّة الخدمة المجانية أو سرعتها
-      return json({ error: 'asr_failed', status: e?.status || 0 }, 502);
+      // رمز الخدمة وسطرٌ من رسالتها (بعد حجب المفتاح) ليُعرف السبب في «تجربة» بدل «تعذّر» الغامضة
+      return json({ error: 'asr_failed', status: e?.status || 0, detail: e?.detail || '' }, 502);
     }
   }
 

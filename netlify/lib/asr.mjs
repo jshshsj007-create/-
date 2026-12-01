@@ -65,34 +65,53 @@ export const textOf = (j) => {
   return t.replace(/[.,،؛;!?؟]/g, ' ').replace(/\s+/g, ' ').trim();
 };
 
-const failure = (res) => { const e = new Error(`asr_${res.status}`); e.status = res.status; return e; };
+/** خطأ الخدمة: رمزها وسطرٌ من رسالتها للتشخيص، بعد حجب المفتاح وقصّها. فلا يُعمى عن سبب الفشل ولا يخرج السرّ. */
+const failure = async (res, key) => {
+  const e = new Error(`asr_${res?.status ?? 0}`);
+  e.status = res?.status ?? 0;
+  let d = '';
+  try { d = String(await res.text()); } catch { /* بلا جسم */ }
+  e.detail = d.split(key).join('[مفتاح]').replace(/AIza[\w-]+/g, '[مفتاح]').replace(/\s+/g, ' ').trim().slice(0, 220);
+  return e;
+};
 
 /**
- * يُنادى Gemini بواجهة Interactions (نماذج Gemini 4 تتطلّبها بحسب وثائق Google)، فإن رُفض الطلب (٤٠٠ أو ٤٠٤) رجعنا
- * إلى generateContent القديمة بالنموذج نفسه. وكلاهما بمهلةٍ تحت مهلة دالة Netlify (عشر ثوانٍ) لئلا يُقطع الردّ غامضًا.
- * وحصّة المجاني (٤٢٩) لا يُعاد لها: إعادة الطلب لا تنفعها.
+ * يُنادى Gemini بواجهة Interactions (نماذج Gemini 4 تتطلّبها بحسب وثائق Google)، ويُجرَّب اسم النموذج بلا بادئة ثم بـ«models/»
+ * (مثال Google للبايثون يكتبه هكذا)، ثم generateContent القديمة. لا يُنتقل للتالي إلا إن رُفض الطلب لشكله أو لاسم النموذج
+ * (٤٠٠/٤٠٤)؛ أما الحصة (٤٢٩) أو المفتاح (٤٠١/٤٠٣) أو الخادم (٥٠٠) فلا تنفع فيها إعادة بشكلٍ آخر.
+ * وكلّها في ميزانيةٍ واحدة تحت مهلة دالة Netlify (عشر ثوانٍ) لئلا يُقطع الردّ بلا سبب.
  */
 export const transcribe = async (cfg, wavBytes, fetchFn = fetch) => {
+  const t0 = Date.now(), budget = 9000;
+  const left = (cap) => Math.max(1200, Math.min(cap, budget - (Date.now() - t0)));
   const audio = Buffer.from(wavBytes).toString('base64');
   const headers = { 'x-goog-api-key': cfg.key, 'content-type': 'application/json' };
   const ask = 'اكتب ما قاله القارئ في هذا المقطع حرفيًّا.';
+  const bare = cfg.model.replace(/^models\//, '');
 
-  const first = await fetchFn(`${BASE}/interactions`, {
+  const interactions = (model, cap) => fetchFn(`${BASE}/interactions`, {
     method: 'POST',
     headers: { ...headers, 'api-revision': '2026-05-20' },
     body: JSON.stringify({
-      model: cfg.model,
+      model,
       system_instruction: GEMINI_RULES,
       input: [{ type: 'text', text: ask }, { type: 'audio', data: audio, mime_type: 'audio/wav' }],
       // تفكيرٌ أدنى: النسخ لا يحتاج تفكيرًا، وكان «عاليًا» يأخذ عشر ثوانٍ
       generation_config: { max_output_tokens: 400, thinking_level: 'minimal' },
     }),
-    signal: AbortSignal.timeout(5500),
+    signal: AbortSignal.timeout(left(cap)),
   }).catch(() => null);
-  if (first?.ok) return textOf(await first.json());
-  if (first?.status === 429) throw failure(first);
 
-  const second = await fetchFn(`${BASE}/models/${encodeURIComponent(cfg.model)}:generateContent`, {
+  let last = null;
+  for (const [model, cap] of [[bare, 6500], [`models/${bare}`, 3000]]) {
+    const res = await interactions(model, cap);
+    if (res?.ok) return textOf(await res.json());
+    last = res;
+    if (!res || ![400, 404].includes(res.status)) break;   // لا شبكة/مهلة، أو علّةٌ لا تصلحها صيغةٌ أخرى
+  }
+  if (last && ![400, 404].includes(last.status)) throw await failure(last, cfg.key);
+
+  const res = await fetchFn(`${BASE}/models/${encodeURIComponent(bare)}:generateContent`, {
     method: 'POST',
     headers,
     body: JSON.stringify({
@@ -100,10 +119,10 @@ export const transcribe = async (cfg, wavBytes, fetchFn = fetch) => {
       contents: [{ role: 'user', parts: [{ inline_data: { mime_type: 'audio/wav', data: audio } }, { text: ask }] }],
       generationConfig: { temperature: 0, maxOutputTokens: 400 },
     }),
-    signal: AbortSignal.timeout(4000),
+    signal: AbortSignal.timeout(left(4500)),
   });
-  if (!second.ok) throw failure(second);
-  return textOf(await second.json());
+  if (!res.ok) throw await failure(res, cfg.key);
+  return textOf(await res.json());
 };
 
 /** حدّ استعمالٍ لكل مستخدم: خمسون مقطعًا في الخمس دقائق (جلسةٌ كاملة بضعة عشر). في ذاكرة النسخة فيكفي ردعًا لا حسابًا. */
