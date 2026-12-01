@@ -472,6 +472,9 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
               </div>
             </div>
           )}
+          {R.current.engine === 'accurate' && (
+            <button data-testid="daily-send" onClick={() => R.current.seg?.flush(true)} className="mb-3 w-full text-xs border border-slate-200 text-slate-600 rounded-xl py-2">أرسل ما قلته الآن</button>
+          )}
           {slow && R.current.engine === 'accurate' && (
             <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 mb-3 text-xs text-amber-800 leading-5" data-testid="daily-slow">
               الرد يتأخّر. تأكد من الإنترنت، أو ارجع واختر «سريع».

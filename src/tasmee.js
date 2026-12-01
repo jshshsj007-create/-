@@ -315,7 +315,19 @@ export const locateStart = (expected, heardText, minRun = 3) => {
       found.push({ start: st, from });
     }
   }
-  if (!found.length) return null;
+  if (!found.length) {
+    // لم تتتابع ثلاثُ كلماتٍ (زادت كلمةٌ أو سقطت أو غيّر السماعُ واحدة): كلمتان متتاليتان طويلتان لا تتكرّران إلا في موضعٍ واحدٍ
+    // من المدى تكفيان. («والفجر وليال» مرّةً واحدة في الفجر، ولو سمعها الجهاز بينهما «10» و«والشافعي».)
+    const pairs = [];
+    for (let j = 0; j + 2 <= H.length; j++) {
+      for (let p = 0; p + 2 <= E.length; p++) {
+        if (near(H[j], E[p]) && near(H[j + 1], E[p + 1]) && dal(E[p]).length + dal(E[p + 1]).length >= 8) pairs.push({ p, j });
+      }
+    }
+    const spots = [...new Set(pairs.map((x) => x.p))];
+    if (spots.length !== 1) return null;
+    return { start: spots[0], from: pairs[0].j, ambiguous: false };
+  }
   return { start: found[0].start, from: found[0].from, ambiguous: found.length > 1 };
 };
 
