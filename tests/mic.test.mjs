@@ -18,6 +18,16 @@ const run = (parts, opts = {}) => {
   return { got, seg };
 };
 
+test('قراءةٌ متّصلةٌ طويلة بوقفاتٍ قصيرة: لا تعلو أرضيةُ الضجيج فيُحسب الكلامُ صمتًا (وقع: التسميع يقف بعد دقيقة)', () => {
+  const parts = [];
+  for (let i = 0; i < 40; i++) parts.push(tone(5.5, 0.05), quiet(0.35));   // أربعون مقطعًا، وقفةٌ قصيرةٌ بعد كل منها
+  parts.push(quiet(1.5));
+  const { got } = run(parts);
+  const total = got.reduce((a, b) => a + b, 0);
+  assert.ok(got.length >= 38, `قُطعت ${got.length} مقطعًا فقط`);
+  assert.ok(total > 40 * 5.2, `ضاع كلامٌ: المجموع ${total.toFixed(0)} ث من ${40 * 5.5}`);
+});
+
 test('تغيير التردّد: ٤٨ ألفًا إلى ١٦ ألفًا يحفظ الطول والقيمة الثابتة', () => {
   const x = new Float32Array(48000).fill(0.5);
   const y = resample(x, 48000, 16000);

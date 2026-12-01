@@ -258,6 +258,21 @@ test('«عمّ يتساءلون» بإملاءات التعرّف المختلف
   assert.equal(advance(E, 0, 'عما يتساءلون', { level: 'normal', final: false, solid: true }).bad, 0);
 });
 
+test('بعد قطعٍ منّا: كلماتٌ أسقطها النموذج من آخر المقطع السابق لا يُقال فيها «أعد» (وبعد سكوتٍ منه يُقال)', () => {
+  const E = words(112, 1, 4);
+  const a = advance(E, 0, 'الله أحد الله الصمد', { level: 'normal', final: false, solid: true, clipped: true });
+  assert.equal(a.bad, -1);
+  assert.deepEqual(a.doubts, [0, 1]);          // «قل هو» تُراجَع مع الشيخ ولا يُقال فيها أعد
+  assert.ok(a.cursor >= 4);
+  assert.equal(advance(E, 0, 'الله أحد الله الصمد', { level: 'normal', final: false, solid: true, clipped: false }).bad, 0);
+});
+
+test('بعد قطعٍ منّا: ذيلٌ من كلمةٍ أو كلمتين يُلتبس سماعُه لا يُقال فيه «أعد»', () => {
+  const E = words(112, 1, 4);
+  assert.equal(advance(E, 2, 'الذي', { level: 'normal', final: false, solid: true, clipped: true }).bad, -1);
+  assert.equal(advance(E, 2, 'كتاب', { level: 'normal', final: false, solid: true, clipped: true }).bad, 2);   // ما لا يشبهها: خطأ
+});
+
 test('البداية من منتصف السورة: يُعرف الموضع من أول كلماتٍ ثلاث', () => {
   const E = words(78, 1, 40);
   const at = (a) => E.findIndex((x) => x.ayah === a);

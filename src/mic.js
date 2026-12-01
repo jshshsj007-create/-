@@ -71,7 +71,10 @@ export const createSegmenter = ({ rate, onSegment, onLevel, silenceMs = 600, min
       onLevel?.(rms, loud);
       const item = { b: new Float32Array(block), r: rms };
       if (!speaking) {
-        floor = floor * 0.95 + rms * 0.05;
+        // أرضيةُ الضجيج تتعلّم من الصمت وحده: كانت تتعلّم من أول نبضة كلامٍ أيضًا، فمع قراءةٍ متّصلة (وقفاتها أقصر من أن
+        // تُنزل الأرضية) ارتفعت مع كل مقطعٍ حتى صار صوتُ الطالب نفسُه «صمتًا» فيقف التسميع بعد دقيقةٍ ولا يسمع شيئًا.
+        // وسقفٌ لها: لا يُحسب الضجيج أعلى من كلام.
+        if (!loud) floor = Math.min(0.012, floor * 0.95 + rms * 0.05);
         if (!loud) { pre.push(item); while (ms(lenOf(pre)) > preRollMs && pre.length > 1) pre.shift(); return; }
         speaking = true; chunks = [...pre]; total = lenOf(chunks); pre = [];
       }

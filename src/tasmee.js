@@ -265,6 +265,26 @@ export const advance = (expected, cursor, heardText, opts = {}) => {
   // نافذةٌ أمام المؤشّر لا المدى كله: المقارنة تتضاعف كلفتها بطول المتوقَّع، والكلام لا يسبق المؤشّر إلا بقدره
   const rest = expected.slice(cursor, cursor + WINDOW);
   if (!rest.length) return { cursor, bad: -1, done: true, status: [] };
+  /**
+   * مقطعٌ جاء بعد قطعٍ منّا: النموذج كثيرًا ما يُسقط آخرَ كلماتِ المقطع السابق أو أولَ هذا، فيبدو الكلام وكأنه بدأ بعد
+   * كلماتٍ لم تُقرأ. نمرّر منها حتى أربعًا إن كان الكلام يتطابق بعدها صراحةً (كلمتان متتاليتان فأكثر وست أحرفٍ فأكثر)،
+   * ونعدّها مواضعَ شكٍّ تُراجَع لا خطأً يُقال فيه «أعد» لمن قرأها. (بعد سكوتٍ من الطالب لا يُفعل: وقفتُه تدلّ أنه تركها.)
+   */
+  if (opts.clipped && rest.length > 2) {
+    const r0 = judge(rest, heardText, opts);
+    if (r0.status[0] !== 'ok') {
+      for (let g = 1; g <= 4 && g < rest.length - 1; g++) {
+        const rg = judge(rest.slice(g), heardText, opts);
+        const nH = norm(heardText).split(' ').filter(Boolean).length;
+        // وذيلٌ من كلمةٍ واحدةٍ طويلةٍ تطابق موضعًا قريبًا يكفي كذلك
+        if (rg.status[0] === 'ok' && ((rg.status[1] === 'ok' && rest[g].w.length + rest[g + 1].w.length >= 6) || (nH === 1 && rest[g].w.length >= 5))) {
+          const inner = advance(expected, cursor + g, heardText, { ...opts, clipped: false });
+          const skipped = Array.from({ length: g }, (_, i) => cursor + i);
+          return { ...inner, doubts: [...skipped, ...(inner.doubts || [])] };
+        }
+      }
+    }
+  }
   const r = judge(rest, heardText, opts);
   /**
    * «أعد» لا تُقال إلا عن يقين: الطالب يسمّع كل يومٍ، و«أعد» كاذبةٌ واحدةٌ تضيّع الثقة وتُملّه فيترك. فما كان خطأً ظاهرًا
@@ -274,19 +294,21 @@ export const advance = (expected, cursor, heardText, opts = {}) => {
    * «صارم» لمن أراد كل شيء. وكل ما مُرّر يُرجَع في `doubts` ليُراجع مع الشيخ.
    */
   const tiered = opts.level !== 'strict';
+  // مقطعٌ بعد قطعٍ منّا من كلمةٍ أو كلمتين (ذيلٌ) لا يُحاط بشيء: يكفي أن تُشبه الكلمةُ ما سُمع (التباسُ سماعٍ لا خطأ)
+  const fragment = !!opts.clipped && norm(heardText).split(' ').filter(Boolean).length <= 2;
   const letters = (i) => rest[i].w.length;   // بـ«ال» التعريف: «الصمد» طويلة، و«هدى» و«عشر» قصيرتان
   const weak = (i) => {
     const st = r.status[i];
     // أول كلمةٍ في مقطعٍ جاء بعد قطعٍ منّا (لا بعد سكوت الطالب) قد تكون قُصّ أولُها: لا تُحكم وحدها (`clipped`)
-    if (opts.clipped && i === 0 && (st === 'missing' || st === 'wrong')) return true;
-    if (st === 'wrong') return (r.simv[i] ?? 0) >= 0.5 || letters(i) <= 3;
+    if (opts.clipped && i === 0 && (st === 'missing' || st === 'wrong') && !(fragment && st === 'wrong' && (r.simv[i] ?? 0) < 0.5)) return true;
+    if (st === 'wrong') return (r.simv[i] ?? 0) >= 0.5 || (letters(i) <= 3 && !fragment);   // ذيلٌ قصير: القصيرةُ المبدَّلة بما لا يشبهها خطأٌ ظاهر
     if (st === 'missing') return letters(i) <= 3;
     return false;
   };
   // لا يُمرَّر موضع شكٍّ إلا وهو بين كلماتٍ صحيحة (قبله وبعده): يدلّ أن الطالب يقرأ هنا. فإن لم يُحاطَ بها كان ضجيجًا
   // أو قفزًا إلى موضعٍ آخر، وتُحكم الكلمة كما كانت. (وأول المقطع يكفيه ما بعده إن كان المؤشّر قد تقدّم.)
   const doubts = [];
-  const around = (i) => r.status[i + 1] === 'ok' && (i === 0 ? cursor > 0 : r.status[i - 1] === 'ok');
+  const around = (i) => fragment || (r.status[i + 1] === 'ok' && (i === 0 ? cursor > 0 : r.status[i - 1] === 'ok'));
   let k = 0;
   while (k < r.status.length && (r.status[k] === 'ok' || (tiered && weak(k) && around(k)))) {
     if (r.status[k] !== 'ok') { doubts.push(cursor + k); r.status[k] = 'ok'; }   // يُعدّ مقروءًا لتصحّ «around» لما بعده

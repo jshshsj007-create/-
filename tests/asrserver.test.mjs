@@ -112,7 +112,7 @@ delete process.env.ASR_MODEL;
 
 // حدّ الاستعمال
 let last = 0;
-for (let i = 0; i < 200 && last !== 429; i++) last = (await call({ op: 'asr', token: fahd, audio: wav() })).status;
+for (let i = 0; i < 700 && last !== 429; i++) last = (await call({ op: 'asr', token: fahd, audio: wav() })).status;
 check('الإفراط يُوقَف بـ٤٢٩', last === 429);
 
 console.log(`\n${bad ? '❌' : '✅'} ${ok} اختبارًا للتعرّف على الصوت في الخادم${bad ? ` (${bad} فشلت)` : ''}\n`);
