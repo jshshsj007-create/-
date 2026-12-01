@@ -66,20 +66,23 @@ export const textOf = (j) => {
 };
 
 /** خطأ الخدمة: رمزها وسطرٌ من رسالتها للتشخيص، بعد حجب المفتاح وقصّها. فلا يُعمى عن سبب الفشل ولا يخرج السرّ. */
-const failure = async (res, key) => {
+const failure = async (res, key, trail = '') => {
   const e = new Error(`asr_${res?.status ?? 0}`);
   e.status = res?.status ?? 0;
   let d = '';
   try { d = String(await res.text()); } catch { /* بلا جسم */ }
-  e.detail = d.split(key).join('[مفتاح]').replace(/AIza[\w-]+/g, '[مفتاح]').replace(/\s+/g, ' ').trim().slice(0, 220);
+  e.detail = `${trail} ${d}`.split(key).join('[مفتاح]').replace(/AIza[\w-]+/g, '[مفتاح]').replace(/\s+/g, ' ').trim().slice(0, 240);
   return e;
 };
 
 /**
- * يُنادى Gemini بواجهة Interactions (نماذج Gemini 4 تتطلّبها بحسب وثائق Google)، ويُجرَّب اسم النموذج بلا بادئة ثم بـ«models/»
- * (مثال Google للبايثون يكتبه هكذا)، ثم generateContent القديمة. لا يُنتقل للتالي إلا إن رُفض الطلب لشكله أو لاسم النموذج
- * (٤٠٠/٤٠٤)؛ أما الحصة (٤٢٩) أو المفتاح (٤٠١/٤٠٣) أو الخادم (٥٠٠) فلا تنفع فيها إعادة بشكلٍ آخر.
- * وكلّها في ميزانيةٍ واحدة تحت مهلة دالة Netlify (عشر ثوانٍ) لئلا يُقطع الردّ بلا سبب.
+ * يُنادى Gemini بواجهة Interactions (الموصى بها لنماذج Gemini 4 بحسب وثائق Google)، فإن رُفض الطلب (٤٠٠/٤٠٤) أُعيد
+ * بترويسة الإصدار الموثّقة في أمثلة الصوت، ثم generateContent القديمة بالنموذج نفسه. ولا يُنتقل للتالي إلا برفضٍ لشكلٍ أو لاسم؛
+ * أما الحصة (٤٢٩) أو المفتاح (٤٠١/٤٠٣) أو الخادم (٥٠٠) فلا تنفع فيها إعادة بشكلٍ آخر. وكلّها في ميزانيةٍ واحدة تحت
+ * مهلة دالة Netlify (عشر ثوانٍ). و`trail` يجمع رمز كل محاولة ليُعرف في «تجربة» أين انكسر الطلب.
+ *
+ * وما رُفض فعلًا (وثائق Gemini 4): `thinking_level: minimal` (المدعوم low وmedium وhigh وxhigh) فيُرسل low؛ ومعاملات
+ * temperature وtop_p وtop_k أُزيلت فلا تُرسل. وتكفي ميزانيةُ رموزٍ واسعة لأن التفكير يُحسب منها فلا يُقطع النسخ.
  */
 export const transcribe = async (cfg, wavBytes, fetchFn = fetch) => {
   const t0 = Date.now(), budget = 9000;
@@ -88,28 +91,29 @@ export const transcribe = async (cfg, wavBytes, fetchFn = fetch) => {
   const headers = { 'x-goog-api-key': cfg.key, 'content-type': 'application/json' };
   const ask = 'اكتب ما قاله القارئ في هذا المقطع حرفيًّا.';
   const bare = cfg.model.replace(/^models\//, '');
+  const trail = [];
 
-  const interactions = (model, cap) => fetchFn(`${BASE}/interactions`, {
+  const interactions = (extra, cap) => fetchFn(`${BASE}/interactions`, {
     method: 'POST',
-    headers: { ...headers, 'api-revision': '2026-05-20' },
+    headers: { ...headers, ...extra },
     body: JSON.stringify({
-      model,
+      model: bare,
       system_instruction: GEMINI_RULES,
       input: [{ type: 'text', text: ask }, { type: 'audio', data: audio, mime_type: 'audio/wav' }],
-      // تفكيرٌ أدنى: النسخ لا يحتاج تفكيرًا، وكان «عاليًا» يأخذ عشر ثوانٍ
-      generation_config: { max_output_tokens: 400, thinking_level: 'minimal' },
+      generation_config: { max_output_tokens: 2000, thinking_level: 'low' },
     }),
     signal: AbortSignal.timeout(left(cap)),
   }).catch(() => null);
 
   let last = null;
-  for (const [model, cap] of [[bare, 6500], [`models/${bare}`, 3000]]) {
-    const res = await interactions(model, cap);
+  for (const [tag, extra, cap] of [['I', {}, 6500], ['I+rev', { 'api-revision': '2026-05-20' }, 3500]]) {
+    const res = await interactions(extra, cap);
+    trail.push(`${tag}:${res ? res.status : 't/o'}`);
     if (res?.ok) return textOf(await res.json());
     last = res;
     if (!res || ![400, 404].includes(res.status)) break;   // لا شبكة/مهلة، أو علّةٌ لا تصلحها صيغةٌ أخرى
   }
-  if (last && ![400, 404].includes(last.status)) throw await failure(last, cfg.key);
+  if (last && ![400, 404].includes(last.status)) throw await failure(last, cfg.key, trail.join(' '));
 
   const res = await fetchFn(`${BASE}/models/${encodeURIComponent(bare)}:generateContent`, {
     method: 'POST',
@@ -117,11 +121,12 @@ export const transcribe = async (cfg, wavBytes, fetchFn = fetch) => {
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: GEMINI_RULES }] },
       contents: [{ role: 'user', parts: [{ inline_data: { mime_type: 'audio/wav', data: audio } }, { text: ask }] }],
-      generationConfig: { temperature: 0, maxOutputTokens: 400 },
+      generationConfig: { maxOutputTokens: 2000 },
     }),
     signal: AbortSignal.timeout(left(4500)),
   });
-  if (!res.ok) throw await failure(res, cfg.key);
+  trail.push(`G:${res.status}`);
+  if (!res.ok) throw await failure(res, cfg.key, trail.join(' '));
   return textOf(await res.json());
 };
 
