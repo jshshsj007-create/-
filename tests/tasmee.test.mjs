@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { norm, sim, wordsOf, judge, advance, locateStart, looksLikeNoise, LEVELS } from '../src/tasmee.js';
+import { norm, sim, wordsOf, judge, advance, locateStart, looksLikeNoise, trimLead, LEVELS } from '../src/tasmee.js';
 
 const quran = JSON.parse(fs.readFileSync(new URL('../public/quran.json', import.meta.url), 'utf8'));
 let passed = 0;
@@ -305,6 +305,27 @@ test('«قراءة سريعة»: كلمةٌ قصيرة التصقت بما بع�
   assert.equal(E[missing.bad].w, 'هدي');
   // ولا كلمةٌ خاطئةٌ في آخر المقطع (لا كلمات بعدها تحيط بها)
   assert.ok(advance(E, 0, 'الم ذلك الكتاب لا ريب فيه هنل', { level: 'fast', final: false, solid: true }).bad >= 0);
+});
+
+test('تلاوةٌ حقيقية بأخطاءٍ متعمّدة نسخها Gemini حرفيًا: يُعرف أن البداية «الم» لا «ذلك»، وأول «أعد» عند أول خطأٍ فعلي', () => {
+  const E = words(2, 1, 286);
+  const heard = 'ألف لام ميم ذلك الكتاب لا ريب فيه هدى للمتقين الذين يؤمنون بالغيب ويقيمون الصلاة ومما رزقناهم يؤمنون أولئك على هدى من ربهم وأولئك هم الظالمون إن الذين كفروا سواء عليهم أأنذرتهم أم لم تنذرهم لا يسمعون';
+  const L = locateStart(E, heard);
+  assert.equal(L.start, 0, 'فاتحة البقرة بحروفها المفصولة بدايةٌ لا زيادة');
+  const r = advance(E, L.start, heard, { level: 'normal', final: false, solid: true });
+  assert.equal(E[r.bad].w, 'ينفقون');
+  assert.ok(r.cursor >= 15, `تقدّم حتى الخطأ: ${r.cursor}`);
+  // ومن بدأ بعد «الم» مباشرةً بداية «ذلك» تبقى بدايته كما قال
+  assert.equal(locateStart(E, 'ذلك الكتاب لا ريب فيه هدى للمتقين').start, 1);
+  // وتعوّذٌ وبسملةٌ قبل القراءة لا يُحسبان خطأ
+  for (const pre of ['اعوذ بالله من الشيطان الرجيم بسم الله الرحمن الرحيم', 'بسم الله الرحمن الرحيم', 'اعوذ بالله']) {
+    const t = `${pre} الف لام ميم ذلك الكتاب لا ريب فيه`;
+    const r2 = advance(E, 0, trimLead(E, 0, t), { level: 'normal', final: false, solid: true });
+    assert.equal(r2.bad, -1, pre);
+    assert.ok(r2.cursor >= 5, `تقدّم: ${r2.cursor} (${pre})`);
+  }
+  // ولا يقصّ من قراءةٍ بلا تمهيد
+  assert.equal(trimLead(E, 0, 'الم ذلك الكتاب لا ريب فيه'), 'الم ذلك الكتاب لا ريب فيه');
 });
 
 test('الأداء: مقارنة نافذة كاملة بسرعة (أقل من ٣٠٠ م.ث)', () => {

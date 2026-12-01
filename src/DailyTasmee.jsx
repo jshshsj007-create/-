@@ -11,7 +11,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Mic, MicOff, Check, RotateCcw, Volume2, Eye, ChevronLeft } from 'lucide-react';
 import { SURAHS } from './khayr.js';
-import { wordsOf, advance, locateStart, looksLikeNoise } from './tasmee.js';
+import { wordsOf, advance, locateStart, looksLikeNoise, trimLead } from './tasmee.js';
 import { say as adad } from './adad.js';
 import { createSegmenter, resample, openMic, wavBase64 } from './mic.js';
 
@@ -196,6 +196,8 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
     if (!tryLocate(text, true)) { setMsg('ما عرفتُ من أين بدأت. اقرأ ثلاث كلماتٍ فأكثر من السورة.'); return; }
     // سعلةٌ أو كلامُ من حوله أو هلوسةُ النموذج على ضجيج: ليست قراءةً فلا تُحسب خطأً
     if (r.located !== false && looksLikeNoise(r.words, r.cursor, text)) return;
+    // ما قيل قبل القراءة (تعوّذ، بسملة) ليس منها: يُقصّ من أول النصّ ما دام المؤشّر لم يتقدّم بعد
+    if (r.cursor === r.start) text = trimLead(r.words, r.cursor, text);
     const a = advance(r.words, r.cursor, text, { level: r.level, final: false, solid });
     if (r.log.length < 80) r.log.push({ t: Date.now() - r.startedAt, mode: 'acc', solid, secs: Math.round(secs * 10) / 10, ms, heard: text, base: r.cursor, cursor: a.cursor, bad: a.bad, rt: Math.round((ms / (secs * 1000)) * 100) / 100 });
     if (a.cursor > r.cursor) { r.cursor = a.cursor; setCursor(a.cursor); setBad(-1); }
@@ -244,12 +246,15 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
    * و«أعد» لا تُقال من أول نبضة: النصّ المؤقّت يتبدّل مع كل كلمة، فلا بدّ أن يثبت الخطأ في نبضتين متتاليتين
    * أو أن تُختم الجملة (isFinal).
    */
-  const handle = useCallback((cands, isFinal) => {
+  const handle = useCallback((cands0, isFinal) => {
+    let cands = cands0;
     const r = R.current;
     if (!r.active) return;
     const text = cands[0];
     setHeard(text.trim().split(/\s+/).slice(-14).join(' '));
     if (!tryLocate(text, false)) return;
+    // ما قيل قبل القراءة (تعوّذ، بسملة) ليس منها: يُقصّ ما دام المؤشّر لم يتقدّم بعد
+    if (r.cursor === r.start) cands = cands.map((c) => trimLead(r.words, r.cursor, c));
     let best = null;
     for (const c of cands) {
       const a = advance(r.words, r.base, c, { level: r.level, final: false });

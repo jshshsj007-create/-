@@ -45,17 +45,24 @@ const GEMINI_RULES = [
   'اكتب بالحروف العربية، بلا تشكيل، الكلمات التي قالها القارئ فعلًا بالترتيب الذي قالها.',
   'لا تكمل آيةً لم تُقَل، ولا تضف كلمةً سقطت، ولا تصحّح كلمةً أخطأ فيها القارئ، ولا تعدّل ترتيب الآيات.',
   'إذا لم تسمع كلامًا واضحًا فاكتب لا شيء (نصًّا فارغًا).',
-  'أخرج الكلمات فقط، بلا شرحٍ ولا علامات ترقيم ولا أرقام آيات.',
+  'أخرج الكلمات فقط: بلا مقدّمةٍ ولا خاتمةٍ ولا ملاحظاتٍ ولا شرحٍ ولا علامات ترقيم ولا أرقام آيات، ولا تذكر أنك نسخت حرفيًا.',
 ].join(' ');
 
 const BASE = 'https://generativelanguage.googleapis.com/v1beta';
 
-/** نصُّ ما كتبه النموذج: من خطواتٍ (Interactions) أو مرشّحين (generateContent). يلفّ جوابه أحيانًا بسياج markdown فيُزال. */
-const textOf = (j) => {
+/**
+ * نصُّ ما كتبه النموذج: من خطواتٍ (Interactions) أو مرشّحين (generateContent).
+ * ويُنظَّف مما ليس تلاوة: السياج، وكل ما بين قوسين («ملاحظة: …»)، والمقدّمة قبل النقطتين («فيما يلي ما قاله القارئ:»).
+ * جُرّب Gemini على تلاوةٍ بأخطاءٍ متعمّدة فنسخها حرفيًّا بأخطائها (هذا المطلوب)، لكنه غلّفها بمقدّمةٍ وملاحظةٍ ختامية؛
+ * ولو دخلت هذه في المقارنة لعُدّت كلماتٍ زائدة فقيل «أعد» لقراءةٍ سليمة. والقرآن لا نقطتين فيه ولا أقواس.
+ */
+export const textOf = (j) => {
   const steps = (j?.steps || []).filter((x) => x?.type === 'model_output').flatMap((x) => x.content || []);
   const parts = steps.length ? steps : (j?.candidates?.[0]?.content?.parts || []);
-  const t = parts.map((x) => (typeof x === 'string' ? x : x?.text || '')).join(' ') || String(j?.output_text || '');
-  return t.replace(/```[a-z]*/gi, ' ').replace(/\s+/g, ' ').trim();
+  let t = parts.map((x) => (typeof x === 'string' ? x : x?.text || '')).join(' ') || String(j?.output_text || '');
+  t = t.replace(/```[a-z]*/gi, ' ').replace(/[(（][^)）]*[)）]/g, ' ');
+  if (t.includes(':')) t = t.slice(t.indexOf(':') + 1);
+  return t.replace(/[.,،؛;!?؟]/g, ' ').replace(/\s+/g, ' ').trim();
 };
 
 const failure = (res) => { const e = new Error(`asr_${res.status}`); e.status = res.status; return e; };

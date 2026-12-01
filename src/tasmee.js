@@ -302,11 +302,21 @@ export const locateStart = (expected, heardText, minRun = 3) => {
       if (!ok) continue;
       let m = 0;
       while (m < j && p - 1 - m >= 0 && near(H[j - 1 - m], E[p - 1 - m])) m++;
-      found.push(p - m);
+      let st = p - m, from = j - m;
+      // فاتحةُ السورة (الم، يس…) تُنطق «ألف لام ميم»: لا تطابق أول كلمةٍ مكتوبة، فنعدّها بدايةً إن سبقت ما وجدناه
+      // وإلا بدأ المؤشّر بعدها وعُدّت أحرفُ الهجاء زيادةً فقيل «أعد» لمن بدأ البقرة كما يبدؤها الناس
+      if (st > 0 && st === p - m && MUQATTAAT.has(E[st - 1])) {
+        const lead = glueLetterNames(H.slice(0, j - m));
+        if (lead.some((w) => simTo(E[st - 1], w) >= 0.85)) {
+          st -= 1;
+          while (from > 0 && NAMES.has(H[from - 1])) from -= 1;   // أسماء الحروف المفصولة من القراءة نفسها لا من التمهيد
+        }
+      }
+      found.push({ start: st, from });
     }
   }
   if (!found.length) return null;
-  return { start: found[0], ambiguous: found.length > 1 };
+  return { start: found[0].start, from: found[0].from, ambiguous: found.length > 1 };
 };
 
 /**
@@ -320,4 +330,15 @@ export const looksLikeNoise = (expected, cursor, heardText) => {
   if (!H.length) return true;
   const E = expected.slice(cursor, cursor + 5).map((x) => (typeof x === 'string' ? x : x.w));
   return !H.some((h) => E.some((e) => sim(dal(h), dal(e)) >= 0.5));
+};
+
+/**
+ * ما قاله الطالب قبل قراءته (تعوّذ، بسملة، تنحنح كلامًا) ليس جزءًا من المدى: «أعوذ بالله من الشيطان الرجيم» تُحاذى
+ * في الحكم السريع بكلماتٍ مخالفةٍ لأول المدى فيُقال «أعد» لمن لم يخطئ. فنقصّ من أول النصّ ما سبق موضع القراءة
+ * (إن وُجد موضعٌ قريب: في الكلمات الخمس الأولى)، ونُبقي الباقي كما هو.
+ */
+export const trimLead = (expected, cursor, heardText) => {
+  const L = locateStart(expected.slice(cursor, cursor + 40), heardText);
+  if (!L || L.from <= 0 || L.start > 5) return heardText;
+  return norm(heardText).split(' ').filter(Boolean).slice(L.from).join(' ');
 };
