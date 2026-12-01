@@ -278,11 +278,12 @@ export const advance = (expected, cursor, heardText, opts = {}) => {
   if (opts.clipped && rest.length > 2) {
     const r0 = judge(rest, heardText, opts);
     if (r0.status[0] !== 'ok') {
-      for (let g = 1; g <= 4 && g < rest.length - 1; g++) {
+      // `maxGap`: تعرّف الجوال يعيد التشغيل ويضيع ما قيل أثناءه (قد يبلغ عدّة كلمات)؛ ومن الخمسة فصاعدًا نشترط ثلاث مطابقاتٍ لا اثنتين
+      for (let g = 1; g <= (opts.maxGap || 4) && g < rest.length - 2; g++) {
         const rg = judge(rest.slice(g), heardText, opts);
         const nH = norm(heardText).split(' ').filter(Boolean).length;
         // وذيلٌ من كلمةٍ واحدةٍ طويلةٍ تطابق موضعًا قريبًا يكفي كذلك
-        if (rg.status[0] === 'ok' && ((rg.status[1] === 'ok' && rest[g].w.length + rest[g + 1].w.length >= 6) || (nH === 1 && rest[g].w.length >= 5))) {
+        if (rg.status[0] === 'ok' && ((rg.status[1] === 'ok' && rest[g].w.length + rest[g + 1].w.length >= 6 && (g <= 4 || rg.status[2] === 'ok')) || (nH === 1 && g <= 4 && rest[g].w.length >= 5))) {
           const inner = advance(expected, cursor + g, heardText, { ...opts, clipped: false });
           const skipped = Array.from({ length: g }, (_, i) => cursor + i);
           return { ...inner, shift: g, doubts: [...skipped, ...(inner.doubts || [])] };

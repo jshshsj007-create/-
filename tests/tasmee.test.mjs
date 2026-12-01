@@ -283,6 +283,16 @@ test('المرساة: تُعرف كم كلمةً مسموعةً استُهلكت
   assert.equal(a.shift, 0);
 });
 
+test('بعد إعادة تشغيل تعرّف الجوال قد يضيع ما قيل أثناءها (حتى اثنتي عشرة كلمة): يُمرَّر موضعَ شكٍّ لا «أعد»', () => {
+  const E = words(2, 1, 12);
+  const heard = E.slice(10, 30).map((x) => x.w).join(' ');
+  const a = advance(E, 2, heard, { level: 'normal', final: false, clipped: true, maxGap: 12 });
+  assert.equal(a.bad, -1);
+  assert.equal(a.doubts.length, 8);
+  assert.ok(a.cursor >= 28);
+  assert.ok(advance(E, 2, heard, { level: 'normal', final: false, clipped: true }).bad >= 0);   // الحدّ الافتراضي أربع
+});
+
 test('البداية من منتصف السورة: يُعرف الموضع من أول كلماتٍ ثلاث', () => {
   const E = words(78, 1, 40);
   const at = (a) => E.findIndex((x) => x.ayah === a);
