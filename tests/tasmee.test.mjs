@@ -322,6 +322,23 @@ test('«أعد» عن يقين: ما هو خطأٌ ظاهر يُعلَن في «
   assert.ok(c.bad >= 0);
 });
 
+test('أول كلمةٍ في مقطعٍ جاء بعد قطعٍ منّا لا تُحكم وحدها (قُصّ أولها): «لينذر» سُمعت «نذر»', () => {
+  const E = words(18, 1, 6);
+  const cursor = E.findIndex((x) => x.w === 'لينذر');
+  assert.ok(cursor > 0);
+  // بترت الكلمةُ كلُّها (لا سُمع منها شيء): بلا تحوّط تُحسب ناقصةً فيُقال «أعد»
+  const plain = advance(E, cursor, 'باسا شديدا من لدنه ويبشر المؤمنين', { level: 'normal', final: false, solid: true });
+  assert.equal(E[plain.bad].w, 'لينذر');
+  // وإن سُمع منها طرفها («نذر») فتُمرَّر موضعَ شكّ في «عادي» أصلًا
+  assert.equal(advance(E, cursor, 'نذر باسا شديدا من لدنه ويبشر المؤمنين', { level: 'normal', final: false, solid: true }).bad, -1);
+  const clipped = advance(E, cursor, 'باسا شديدا من لدنه ويبشر المؤمنين', { level: 'normal', final: false, solid: true, clipped: true });
+  assert.equal(clipped.bad, -1);
+  assert.ok(clipped.cursor > cursor + 4, `تقدّم: ${clipped.cursor - cursor}`);
+  // وهو لا يُخفي القفز الحقيقي: كلمةٌ بعيدةٌ عن موضعه لا تُمرَّر
+  const jump = advance(E, cursor, 'والذين يؤمنون بالله ورسله', { level: 'normal', final: false, solid: true, clipped: true });
+  assert.ok(jump.bad >= 0 || jump.cursor === cursor);
+});
+
 test('الأداء: مقارنة نافذة كاملة بسرعة (أقل من ٣٠٠ م.ث)', () => {
   const E = words(2, 255, 286);
   const t = Date.now();

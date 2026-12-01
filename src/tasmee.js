@@ -277,6 +277,8 @@ export const advance = (expected, cursor, heardText, opts = {}) => {
   const letters = (i) => rest[i].w.length;   // بـ«ال» التعريف: «الصمد» طويلة، و«هدى» و«عشر» قصيرتان
   const weak = (i) => {
     const st = r.status[i];
+    // أول كلمةٍ في مقطعٍ جاء بعد قطعٍ منّا (لا بعد سكوت الطالب) قد تكون قُصّ أولُها: لا تُحكم وحدها (`clipped`)
+    if (opts.clipped && i === 0 && (st === 'missing' || st === 'wrong')) return true;
     if (st === 'wrong') return (r.simv[i] ?? 0) >= 0.5 || letters(i) <= 3;
     if (st === 'missing') return letters(i) <= 3;
     return false;

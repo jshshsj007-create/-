@@ -80,6 +80,20 @@ test('كلامٌ متّصل أطول من الحدّ يُقطع قسرًا فل�
   assert.ok(got.every((s) => s <= 11), JSON.stringify(got));
 });
 
+test('بداية الكلمة اللينة بعد وقفة القطع لا تضيع: يبدأ المقطع التالي بنحو ثلث ثانيةٍ مما قبله (وقع: «لينذر» سُمعت «نذر»)', () => {
+  const quietOnset = Array.from({ length: 1 }, () => new Float32Array(BLOCK).fill(0.003));   // دون العتبة: تُحسب صمتًا
+  const { got } = run([quiet(0.3), tone(5.5), quiet(0.45), quietOnset, tone(2), quiet(1.5)]);
+  assert.equal(got.length, 2, JSON.stringify(got));
+  assert.ok(got[1] >= 2 + 0.3, `طول المقطع الثاني ${got[1]} يشمل تمهيده`);
+});
+
+test('قراءةٌ متّصلةٌ بلغت الحدّ الأقصى: تُقطع عند أخفت لحظةٍ لا عند الحدّ الأصمّ (لا كلمةٌ مبتورة)', () => {
+  const dip = Array.from({ length: 1 }, () => Float32Array.from({ length: BLOCK }, (_, i) => 0.02 * Math.sin(i / 3)));   // أخفت لكنه كلام
+  const { got } = run([tone(10.8), dip, tone(4), quiet(1.5)], { maxMs: 12000 });
+  assert.ok(got.length >= 2, JSON.stringify(got));
+  assert.ok(got[0] > 10.9 && got[0] < 11.6, `قُطع عند الخفوت (≈١١٫٣) لا عند الحدّ (١٢): ${got[0]}`);
+});
+
 test('رمي ما قيل أثناء نطق «أعد» (flush(false)) لا يُنتج مقطعًا', () => {
   const got = [];
   const seg = createSegmenter({ rate: RATE, onSegment: (a) => got.push(a) });

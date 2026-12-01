@@ -61,7 +61,7 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
   saveRef.current = onSave;
 
   // أحوالٌ تتغيّر أسرع مما يُرسم: في مراجع لا في حالة
-  const R = useRef({ rec: null, active: false, base: 0, cursor: 0, repeats: 0, hints: 0, words: [], startedAt: 0, level: 'normal', practice: false, speak: true, surah: 112, from: 1, to: 4, ctx: null, voice: null, log: [], seen: { idx: -1, n: 0 }, eng: null, closeMic: null, seg: null, epoch: 0, muted: false, queue: [], processing: false, lvl: 0, rt: [], doubts: new Set(), engine: 'fast', auto: false, located: true, start: 0 });
+  const R = useRef({ rec: null, active: false, base: 0, cursor: 0, repeats: 0, hints: 0, words: [], startedAt: 0, level: 'normal', practice: false, speak: true, surah: 112, from: 1, to: 4, ctx: null, voice: null, log: [], seen: { idx: -1, n: 0 }, eng: null, closeMic: null, seg: null, epoch: 0, muted: false, queue: [], processing: false, lvl: 0, rt: [], doubts: new Set(), lastReason: 'silence', lastBad: -1, engine: 'fast', auto: false, located: true, start: 0 });
 
   useEffect(() => {
     if (quran) return undefined;
@@ -186,7 +186,7 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
   };
 
   /** مقطعٌ حلّله النموذج القرآني: نصٌّ بما سُمع حقًّا، فيُحكم به أسرع من النص المؤقّت (solid). */
-  const handleAcc = (text, ms, secs, solid = true) => {
+  const handleAcc = (text, ms, secs, solid = true, afterCut = false) => {
     const r = R.current;
     setTiming({ ms, secs });
     // سرعة الرد: إن احتاج أكثر من مرةٍ وثلثٍ مدّةَ الكلام في مقطعين متتاليين فالاتصال بطيء
@@ -199,19 +199,35 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
     if (r.located !== false && looksLikeNoise(r.words, r.cursor, text)) return;
     // ما قيل قبل القراءة (تعوّذ، بسملة) ليس منها: يُقصّ من أول النصّ ما دام المؤشّر لم يتقدّم بعد
     if (r.cursor === r.start) text = trimLead(r.words, r.cursor, text);
-    const a = advance(r.words, r.cursor, text, { level: r.level, final: false, solid });
+    const a = advance(r.words, r.cursor, text, { level: r.level, final: false, solid, clipped: afterCut });
     (a.doubts || []).forEach((d) => r.doubts.add(d));
     if (r.log.length < 80) r.log.push({ t: Date.now() - r.startedAt, mode: 'acc', solid, secs: Math.round(secs * 10) / 10, ms, heard: text, base: r.cursor, cursor: a.cursor, bad: a.bad, rt: Math.round((ms / (secs * 1000)) * 100) / 100 });
     if (a.cursor > r.cursor) { r.cursor = a.cursor; setCursor(a.cursor); setBad(-1); }
     if (a.done) { finish(true); return; }
-    if (a.bad < 0) return;
+    if (a.bad < 0) { r.lastBad = -1; return; }
+    if (r.lastBad === a.bad) { passWord(a.bad); return; }   // أعاد الكلمة وعلقت ثانيةً: عجزُ سماعٍ لا خطأ
+    r.lastBad = a.bad;
     r.repeats += 1; setRepeats(r.repeats);
     r.cursor = a.bad; setCursor(a.bad); setBad(a.bad); setReveal([]);
     // ما قاله الطالب بعد الخطأ قبل أن يسمع «أعد» لا يُحكم به: يعيد من الكلمة الخاطئة
-    r.epoch += 1; r.queue = []; r.muted = true; r.seg?.flush(false);
+    r.epoch += 1; r.queue = []; r.lastReason = 'silence'; r.muted = true; r.seg?.flush(false);
     beep();
     say('أعد', () => setTimeout(() => { r.muted = false; r.seg?.flush(false); }, 350));
   };
+
+  /**
+   * الطالب لا يُحبَس: إن أعاد الكلمة نفسَها فعلقت عند الموضع نفسه ثانيةً فالعلّة في السماع لا في قراءته، فتُمرَّر
+   * موضعَ شكٍّ بلا «أعد» ثانية وتُكمل معه. (وزرّ «قلتها صحيحة» يمرّرها من أول مرة.)
+   */
+  const passWord = (idx) => {
+    const r = R.current;
+    r.doubts.add(idx);
+    r.cursor = idx + 1; setCursor(r.cursor); setBad(-1); setReveal([]);
+    r.lastBad = -1; r.epoch += 1; r.queue = []; r.lastReason = 'silence';
+    if (r.log.length < 80) r.log.push({ t: Date.now() - r.startedAt, passed: idx });
+    if (r.cursor >= r.words.length) finish(true);
+  };
+  const confirmBad = () => { if (R.current.cursor >= 0 && bad >= 0) passWord(bad); };
 
   const pump = async () => {
     const r = R.current;
@@ -242,7 +258,7 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
       } else {
         r.fails = 0; setMsg('');
         const text = String(res.body?.text || '').trim();
-        if (text && item.epoch === r.epoch) handleAcc(text, ms, secs, item.solid);
+        if (text && item.epoch === r.epoch) handleAcc(text, ms, secs, item.solid, item.afterCut);
       }
     } catch { setMsg('تعذّر تحليل المقطع، أعد قراءته.'); }
     r.processing = false;
@@ -275,10 +291,12 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
     if (r.log.length < 80) r.log.push({ t: Date.now() - r.startedAt, fin: !!isFinal, heard: cands.length > 1 ? cands : cands[0], base: r.base, cursor: a.cursor, bad: a.bad });
     if (a.cursor > r.cursor) { r.cursor = a.cursor; setCursor(a.cursor); setBad(-1); }
     if (a.done) { finish(true); return; }
-    if (a.bad < 0) { r.seen = { idx: -1, n: 0 }; return; }
+    if (a.bad < 0) { r.seen = { idx: -1, n: 0 }; r.lastBad = -1; return; }
     r.seen = r.seen.idx === a.bad ? { idx: a.bad, n: r.seen.n + 1 } : { idx: a.bad, n: 1 };
     if (!isFinal && r.seen.n < 2) return;
     r.seen = { idx: -1, n: 0 };
+    if (r.lastBad === a.bad) { passWord(a.bad); r.base = r.cursor; return; }   // أعاد الكلمة وعلقت ثانيةً: عجزُ سماعٍ لا خطأ
+    r.lastBad = a.bad;
     r.repeats += 1; setRepeats(r.repeats);
     r.base = a.bad; r.cursor = a.bad; setCursor(a.bad); setBad(a.bad); setReveal([]);
     // نوقف التعرّف ليُنسى ما قيل قبل الخطأ، ولئلا يسمع صوتَ الوكيل؛ ونستأنفه بعد النطق من الكلمة الخاطئة
@@ -326,7 +344,7 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
     const acc = useServer;
     if (!acc && !SR && !test?.makeRec) { setMsg('هذا المتصفح لا يدعم التعرّف على الكلام. جرّب Chrome على أندرويد، أو Safari على آيفون حديث.'); return; }
     const r = R.current;
-    Object.assign(r, { words: E, base: 0, cursor: 0, repeats: 0, hints: 0, startedAt: Date.now(), level, practice, speak, surah, from, to, active: true, engine: acc ? 'accurate' : 'fast', fails: 0, doubts: new Set(), auto, located: !auto, start: 0, epoch: 0, queue: [], muted: false, log: [], seen: { idx: -1, n: 0 } });
+    Object.assign(r, { words: E, base: 0, cursor: 0, repeats: 0, hints: 0, startedAt: Date.now(), level, practice, speak, surah, from, to, active: true, engine: acc ? 'accurate' : 'fast', fails: 0, doubts: new Set(), lastReason: 'silence', lastBad: -1, auto, located: !auto, start: 0, epoch: 0, queue: [], muted: false, log: [], seen: { idx: -1, n: 0 } });
     setWords(E); setStart(0); setDoneWords(0); setCursor(0); setBad(-1); setReveal([]); setHeard(''); setRepeats(0); setHints(0); setMsg('');
     // من نقرة الطالب: وحدها تُفتح فيها الصوتيات على الجوال، فنهيّئ النبرة والنطق هنا لا عند أول «أعد»
     try {
@@ -342,7 +360,7 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
         .then((close) => {
           if (!r.active) { close(); return; }
           r.closeMic = close;
-          r.seg = createSegmenter({ rate: r.ctx.sampleRate, onLevel: (rms) => { r.lvl = rms; }, onSegment: (audio, reason) => { r.queue.push({ audio, epoch: r.epoch, solid: reason === 'silence' }); pump(); } });
+          r.seg = createSegmenter({ rate: r.ctx.sampleRate, onLevel: (rms) => { r.lvl = rms; }, onSegment: (audio, reason) => { r.queue.push({ audio, epoch: r.epoch, solid: reason === 'silence', afterCut: r.lastReason !== 'silence' }); r.lastReason = reason; pump(); } });
         })
         .catch(() => { setMsg('ما أُذن للميكروفون. اسمح به من إعدادات المتصفح ثم أعد المحاولة.'); finish(false); });
       return;
@@ -493,7 +511,10 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
               <div className="text-red-700 font-extrabold text-lg flex items-center justify-center gap-2"><RotateCcw size={18} /> أعد</div>
               <div className="text-sm text-red-600 mt-1">أعد من الموضع الأحمر</div>
               {practice && <div className="text-[11px] text-slate-500 mt-1" data-testid="daily-expected">(تجربة) المتوقع: «{words[bad]?.raw}» — قارنها بسطر «سمعتُ» تحت</div>}
-              <button data-testid="daily-show-word" onClick={() => hint('word')} className="mt-2 text-xs border border-red-200 text-red-700 rounded-lg px-3 py-1.5">أظهر لي الكلمة</button>
+              <div className="flex gap-2 justify-center mt-2">
+                <button data-testid="daily-show-word" onClick={() => hint('word')} className="text-xs border border-red-200 text-red-700 rounded-lg px-3 py-1.5">أظهر لي الكلمة</button>
+                <button data-testid="daily-confirm" onClick={confirmBad} className="text-xs bg-red-600 text-white rounded-lg px-3 py-1.5">قلتها صحيحة، أكمل</button>
+              </div>
             </div>
           )}
 
