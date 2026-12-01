@@ -273,6 +273,16 @@ test('بعد قطعٍ منّا: ذيلٌ من كلمةٍ أو كلمتين يُ�
   assert.equal(advance(E, 2, 'كتاب', { level: 'normal', final: false, solid: true, clipped: true }).bad, 2);   // ما لا يشبهها: خطأ
 });
 
+test('المرساة: تُعرف كم كلمةً مسموعةً استُهلكت (لتُقصّ ويتقدّم المؤشّر في القراءة الطويلة)، حتى مع فاتحة السورة', () => {
+  const E = words(2, 1, 12);
+  const heard = ['الف', 'لام', 'ميم', ...E.slice(1, 40).map((x) => x.w)].join(' ');
+  const a = advance(E, 0, heard, { level: 'normal', final: false });
+  assert.ok(a.cursor >= 39, `المؤشّر ${a.cursor}`);
+  assert.equal(a.hend[0], 3);                    // «الم» = ثلاث كلماتٍ مسموعة
+  assert.equal(a.hend[a.cursor - 1], 42);        // آخر كلمةٍ مطابقة = ٤٢ كلمةً خامًا (٣ + ٣٩)
+  assert.equal(a.shift, 0);
+});
+
 test('البداية من منتصف السورة: يُعرف الموضع من أول كلماتٍ ثلاث', () => {
   const E = words(78, 1, 40);
   const at = (a) => E.findIndex((x) => x.ayah === a);

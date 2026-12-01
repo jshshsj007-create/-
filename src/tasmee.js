@@ -84,15 +84,17 @@ const MUQATTAAT = new Set(['الم', 'المص', 'الر', 'المر', 'كهيع
 const spelled = (w) => [...w].map((c) => LETTER_NAME[c] || c).join('');
 
 const NAMES = new Set(Object.values(LETTER_NAME));
-const glueLetterNames = (H) => {
+// يرجع الكلمات بعد اللصق، وعدد المسموع الخام الذي تمثّله كل كلمة (لنعرف أين وصلنا في النص الخام)
+const glueCounts = (H) => {
   const out = [];
   for (const w of H) {
-    if (NAMES.has(w) && out.length && out[out.length - 1].names) out[out.length - 1].w += w;
-    else out.push({ w, names: NAMES.has(w) });
+    if (NAMES.has(w) && out.length && out[out.length - 1].names) { out[out.length - 1].w += w; out[out.length - 1].n += 1; }
+    else out.push({ w, names: NAMES.has(w), n: 1 });
   }
   // الوحيد يبقى كلمةً بذاتها («عين»، «ها»)؛ والمتتالي من أسماء الحروف يصير كلمةً واحدة
-  return out.map((x) => x.w);
+  return { words: out.map((x) => x.w), counts: out.map((x) => x.n) };
 };
+const glueLetterNames = (H) => glueCounts(H).words;
 
 const simTo = (e, h, w = 1) => {
   const s = sim(e, h, w);
@@ -147,15 +149,18 @@ export const judge = (expected, heardText, { level = 'normal', final = false, so
   const E = expected.map((x) => lead(typeof x === 'string' ? x : x.w));
   let H = norm(heardText).split(' ').filter(Boolean).map(lead);
   // «الف لام ميم» تُسمع ثلاث كلمات وهي كلمةٌ واحدة في المصحف: تُلصق إن كان في المدى فاتحةُ سورة
-  if (E.some((w) => MUQATTAAT.has(w))) H = glueLetterNames(H);
+  let HC = null;
+  if (E.some((w) => MUQATTAAT.has(w))) { const g = glueCounts(H); H = g.words; HC = g.counts; }
   // تعرّف الجوال يكتب المدّ ألفًا في آخر الكلمة («عمّ» تُسمع «عمّا»): يُقبل منه. أما النموذج القرآني (solid) فيكتب
   // برسم المصحف، فالألف الزائدة عنده قراءةٌ مختلفة لا إملاء
   const weak = level === 'fast' ? 0.45 : 1;   // «قراءة سريعة»: إثبات حرف المدّ وحذفه نصف خطأ
   const sm = (e, h) => (!solid && h.length === e.length + 1 && h.endsWith('ا') && h.startsWith(e) ? 1 : simTo(e, h, weak));
   const n = E.length, m = H.length;
   const status = new Array(n).fill('pending');
+  const hend = new Array(n).fill(0);     // كم كلمةً خامًا من المسموع استُهلكت حتى هذه المتوقَّعة (لنقصّ المقروء من النص ونُبقي المؤشّر قريبًا)
+  const rawThrough = (jj) => (HC ? HC.slice(0, jj).reduce((a, b) => a + b, 0) : jj);
   const simv = new Array(n).fill(null);   // أفضل تشابهٍ حاذى الكلمة: يفرّق خطأً ظاهرًا من التباسِ سماع
-  if (!n) return { status, simv, ok: 0, firstBad: -1, done: true, reached: -1 };
+  if (!n) return { status, simv, hend, ok: 0, firstBad: -1, done: true, reached: -1 };
 
   // dp[i][j]: أدنى كلفةٍ لمحاذاة أول i متوقَّعة بأول j مسموعة
   const dp = Array.from({ length: n + 1 }, () => new Float64Array(m + 1));
@@ -197,15 +202,15 @@ export const judge = (expected, heardText, { level = 'normal', final = false, so
     if (mv === 1) {
       const s = sm(E[i - 1], H[j - 1]);
       status[i - 1] = s >= theta ? 'ok' : 'wrong'; simv[i - 1] = s;
-      matched[i - 1] = true; i--; j--;
-    } else if (mv === 2) { status[i - 1] = 'missing'; simv[i - 1] = 0; i--; }
+      hend[i - 1] = rawThrough(j); matched[i - 1] = true; i--; j--;
+    } else if (mv === 2) { status[i - 1] = 'missing'; simv[i - 1] = 0; hend[i - 1] = rawThrough(j); i--; }
     else if (mv === 3) { j--; }
     else if (mv === 4) {
       const s = sm(E[i - 1], H[j - 2] + H[j - 1]);
-      status[i - 1] = s >= theta ? 'ok' : 'wrong'; simv[i - 1] = s; matched[i - 1] = true; i--; j -= 2;
+      status[i - 1] = s >= theta ? 'ok' : 'wrong'; simv[i - 1] = s; hend[i - 1] = rawThrough(j); matched[i - 1] = true; i--; j -= 2;
     } else {
       const s = Math.min(sm(E[i - 2] + E[i - 1], H[j - 1]), 1);
-      status[i - 1] = status[i - 2] = s >= theta ? 'ok' : 'wrong'; simv[i - 1] = simv[i - 2] = s; matched[i - 1] = matched[i - 2] = true; i -= 2; j--;
+      status[i - 1] = status[i - 2] = s >= theta ? 'ok' : 'wrong'; simv[i - 1] = simv[i - 2] = s; hend[i - 1] = hend[i - 2] = rawThrough(j); matched[i - 1] = matched[i - 2] = true; i -= 2; j--;
     }
   }
   for (let k = n - 1; k >= 0; k--) if (matched[k]) { reached = k; break; }
@@ -214,7 +219,7 @@ export const judge = (expected, heardText, { level = 'normal', final = false, so
 
   const ok = status.filter((s) => s === 'ok').length;
   const firstBad = status.findIndex((s) => s === 'wrong' || s === 'missing');
-  return { status, simv, ok, firstBad, done: ok === n, reached };
+  return { status, simv, hend, ok, firstBad, done: ok === n, reached };
 };
 
 /** بلا «ال» التعريف: «صمد» تُسمع لـ«الصمد» ولا تعني الحذف عند من يقارن الجذر. */
@@ -280,7 +285,7 @@ export const advance = (expected, cursor, heardText, opts = {}) => {
         if (rg.status[0] === 'ok' && ((rg.status[1] === 'ok' && rest[g].w.length + rest[g + 1].w.length >= 6) || (nH === 1 && rest[g].w.length >= 5))) {
           const inner = advance(expected, cursor + g, heardText, { ...opts, clipped: false });
           const skipped = Array.from({ length: g }, (_, i) => cursor + i);
-          return { ...inner, doubts: [...skipped, ...(inner.doubts || [])] };
+          return { ...inner, shift: g, doubts: [...skipped, ...(inner.doubts || [])] };
         }
       }
     }
@@ -315,8 +320,8 @@ export const advance = (expected, cursor, heardText, opts = {}) => {
     k++;
   }
   const next = cursor + k;
-  if (next >= expected.length) return { cursor: next, bad: -1, done: true, status: r.status, doubts };
-  if (k >= r.status.length) return { cursor: next, bad: -1, done: false, status: r.status, doubts };
+  if (next >= expected.length) return { cursor: next, bad: -1, done: true, status: r.status, doubts, hend: r.hend, shift: 0 };
+  if (k >= r.status.length) return { cursor: next, bad: -1, done: false, status: r.status, doubts, hend: r.hend, shift: 0 };
   const st = r.status[k];
   let bad = -1;
   if (st === 'wrong' || st === 'missing') {
@@ -327,7 +332,7 @@ export const advance = (expected, cursor, heardText, opts = {}) => {
   }
   // لم يثبت شيءٌ عند المؤشّر (ينتظر، أو حاذى الضجيجَ بكلماتٍ بعيدة): قد يكون قفز
   if (bad < 0 && st !== 'ok' && jumped(expected, next, heardText, opts.level, k, rest.length)) bad = next;
-  return { cursor: next, bad, done: false, status: r.status, doubts };
+  return { cursor: next, bad, done: false, status: r.status, doubts, hend: r.hend, shift: 0 };
 };
 
 /**

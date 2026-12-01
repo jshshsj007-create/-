@@ -11,7 +11,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Mic, MicOff, Check, RotateCcw, Volume2, Eye, ChevronLeft } from 'lucide-react';
 import { SURAHS } from './khayr.js';
-import { wordsOf, advance, locateStart, looksLikeNoise, trimLead } from './tasmee.js';
+import { wordsOf, advance, locateStart, looksLikeNoise, trimLead, norm } from './tasmee.js';
 import { say as adad } from './adad.js';
 import { createSegmenter, resample, openMic, wavBase64 } from './mic.js';
 
@@ -333,6 +333,8 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
     const text = cands[0];
     setHeard(text.trim().split(/\s+/).slice(-24).join(' '));
     if (!tryLocate(text, false)) return;
+    // ما قُصَّ من أول نصّ هذه الجلسة لأنه قُرئ وثبت (انظر «المرساة» تحت): لا يُحاذى من جديد
+    if (r.skipH) cands = cands.map((c) => norm(c).split(' ').filter(Boolean).slice(r.skipH).join(' '));
     // ما قيل قبل القراءة (تعوّذ، بسملة) ليس منها: يُقصّ ما دام المؤشّر لم يتقدّم بعد
     if (r.cursor === r.start) cands = cands.map((c) => trimLead(r.words, r.cursor, c));
     let best = null;
@@ -344,6 +346,15 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
     }
     const a = best;
     const before = r.cursor;
+    /**
+     * المرساة: المحاذاة تنظر ثمانين كلمةً أمام `base` فقط. في قراءةٍ متّصلةٍ طويلةٍ (جلسة تعرّفٍ واحدة تتراكم نصوصها)
+     * كان المؤشّر يقف عند base+80 وتبطؤ كل نبضةٍ أكثر (٤٠٠ كلمة ≈ نصف ثانية على المعالج السريع): فيهنق في السور الطويلة.
+     * فإذا ثبت أكثر من خمسين كلمةً نُقدّم base إلى ما قبل المؤشّر بأربع كلماتٍ ونقصّ من النص ما قُرئ قبلها.
+     */
+    if (a.bad < 0 && !a.shift && a.hend && a.cursor - r.base >= 50) {
+      const k = a.cursor - 4, hc = a.hend[k - 1 - r.base];
+      if (hc > 0) { r.skipH = (r.skipH || 0) + hc; r.base = k; }
+    }
     (a.doubts || []).forEach((d) => r.doubts.add(d));
     if (r.log.length < 80) r.log.push({ t: Date.now() - r.startedAt, fin: !!isFinal, heard: cands.length > 1 ? cands : cands[0], base: r.base, cursor: a.cursor, bad: a.bad });
     if (a.cursor > r.cursor) { r.cursor = a.cursor; setCursor(a.cursor); setBad(-1); }
@@ -377,7 +388,7 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
     if (!r.active) return;
     const rec = test?.makeRec ? test.makeRec() : new SR();
     rec.lang = 'ar-SA'; rec.continuous = true; rec.interimResults = true; rec.maxAlternatives = 4;
-    r.rec = rec; r.recEvent = Date.now(); r.recLive = false; setMicLive(false);
+    r.rec = rec; r.recEvent = Date.now(); r.recLive = false; r.skipH = 0; setMicLive(false);
     // الآيفون يترك التعرّف أحيانًا معلَّقًا بلا صوتٍ ولا خطأ، ويبقى مكتوبًا «أسمعك»: نُظهر الحقيقة (متى بدأ الاستماع فعلًا)
     const live = () => { if (rec !== R.current.rec) return; R.current.recEvent = Date.now(); R.current.recLive = true; setMicLive(true); };
     rec.onaudiostart = live; rec.onsoundstart = live; rec.onspeechstart = live;
