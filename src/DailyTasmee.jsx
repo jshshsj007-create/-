@@ -212,7 +212,7 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
     // ما قاله الطالب بعد الخطأ قبل أن يسمع «أعد» لا يُحكم به: يعيد من الكلمة الخاطئة
     r.epoch += 1; r.queue = []; r.lastReason = 'silence'; r.muted = true; r.seg?.flush(false);
     beep();
-    say('أعد', () => setTimeout(() => { r.muted = false; r.seg?.flush(false); }, 350));
+    say('أَعِدْ', () => setTimeout(() => { r.muted = false; r.seg?.flush(false); }, 350));
   };
 
   /**
@@ -303,7 +303,7 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
     const old = r.rec; r.rec = null;
     try { old?.abort(); } catch { /* مغلق */ }
     beep();
-    say('أعد', () => { if (R.current.active && !R.current.rec) setTimeout(() => startRec(), 200); });
+    say('أَعِدْ', () => { if (R.current.active && !R.current.rec) setTimeout(() => startRec(), 200); });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
