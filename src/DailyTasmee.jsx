@@ -160,7 +160,7 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
     stopRec();
     if (keep) {
       const sm = summary(end);
-      say('أحسنت');
+      say('أَحْسَنْتَ');
       if (!r.practice) {
         saveRef.current?.({
           id: uid(), at: Date.now(), surah: r.surah, from: sm.from, to: sm.to,
@@ -227,7 +227,15 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
     if (r.log.length < 80) r.log.push({ t: Date.now() - r.startedAt, passed: idx });
     if (r.cursor >= r.words.length) finish(true);
   };
-  const confirmBad = () => { if (R.current.cursor >= 0 && bad >= 0) passWord(bad); };
+  // قال «قلتها صحيحة»: نُريه الكلمة التي كنا ننتظرها ليتأكد بنفسه، ثم تختفي (لا تظهر الكلمة قبل أن يطلبها)
+  const [claimed, setClaimed] = useState('');
+  const confirmBad = () => {
+    if (R.current.cursor >= 0 && bad >= 0) {
+      setClaimed(R.current.words[bad]?.raw || '');
+      setTimeout(() => setClaimed(''), 5000);
+      passWord(bad);
+    }
+  };
 
   const pump = async () => {
     const r = R.current;
@@ -511,6 +519,10 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
             </div>
           )}
 
+          {claimed && bad < 0 && (
+            <div className="bg-green-50 border border-green-200 rounded-xl p-2 mb-3 text-center text-sm text-green-800" data-testid="daily-claimed">الكلمة كانت: «{claimed}»، وأكملنا معك.</div>
+          )}
+
           {bad >= 0 && (
             <div className="bg-red-50 border border-red-200 rounded-xl p-3 mb-3 text-center" data-testid="daily-repeat">
               <div className="text-red-700 font-extrabold text-lg flex items-center justify-center gap-2"><RotateCcw size={18} /> أعد</div>
@@ -559,6 +571,7 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
             </div>
           )}
           <button onClick={reset} className="mt-4 bg-brand-600 text-white font-bold rounded-xl px-5 py-2.5 text-sm">تسميع جديد</button>
+          <button onClick={onBack} data-testid="daily-home" className="mt-4 mr-2 border border-slate-300 text-slate-700 font-bold rounded-xl px-5 py-2.5 text-sm">الرئيسية</button>
         </div>
       )}
 
@@ -574,6 +587,7 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
             </div>
           )}
           <button onClick={reset} className="mt-4 bg-brand-600 text-white font-bold rounded-xl px-5 py-2.5 text-sm">حاول من جديد</button>
+          <button onClick={onBack} data-testid="daily-home" className="mt-4 mr-2 border border-slate-300 text-slate-700 font-bold rounded-xl px-5 py-2.5 text-sm">الرئيسية</button>
         </div>
       )}
 
