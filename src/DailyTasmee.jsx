@@ -229,6 +229,10 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
         setAsrOn(false); setMsg('خدمة «دقيق» غير مفعّلة. استعمل «سريع».'); finish(false);
       } else if (res.status === 429) {
         setMsg('أبطئ قليلًا بين المقاطع.');
+      } else if (!res.ok && !item.retried && [0, 500, 502, 503, 504].includes(res.status)) {
+        // ازدحامٌ أو انقطاعٌ عابر: يُعاد المقطع مرةً واحدة دون أن يعيد الطالبُ قراءته
+        r.queue.unshift({ ...item, retried: true });
+        await new Promise((ok) => setTimeout(ok, 1500));
       } else if (!res.ok) {
         r.fails = (r.fails || 0) + 1;
         // في «تجربة» يُكشف سبب الفشل (رمز الخدمة وسطرٌ من رسالتها) ليُصلَّح؛ وللطالب رسالةٌ بسيطة

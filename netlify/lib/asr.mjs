@@ -68,6 +68,7 @@ export const textOf = (j) => {
 
 /** خطأ الخدمة: رمزها وسطرٌ من رسالتها للتشخيص، بعد حجب المفتاح وقصّها. فلا يُعمى عن سبب الفشل ولا يخرج السرّ. */
 const failure = async (res, key, trail = '') => {
+  if (!res) { const e0 = new Error('asr_0'); e0.status = 0; e0.detail = trail; return e0; }
   const e = new Error(`asr_${res?.status ?? 0}`);
   e.status = res?.status ?? 0;
   let d = '';
@@ -76,16 +77,19 @@ const failure = async (res, key, trail = '') => {
   return e;
 };
 
+/** نماذج احتياطية تُجرَّب إن ازدحم الأول أو حُدّت حصّته (ASR_FALLBACKS لتغييرها دون نشر): 503 «gemini-4-hydrogen مزدحم» حصلت فعلًا. */
+const fallbacks = (env = process.env) => String(env.ASR_FALLBACKS ?? 'gemini-3.8-flash,gemini-4-carbon').split(',').map((x) => x.trim()).filter((x) => /^[\w.-]+$/.test(x));
+
 /**
- * يُنادى Gemini بواجهة Interactions (الموصى بها لنماذج Gemini 4 بحسب وثائق Google)، فإن رُفض الطلب (٤٠٠/٤٠٤) أُعيد
- * بترويسة الإصدار الموثّقة في أمثلة الصوت، ثم generateContent القديمة بالنموذج نفسه. ولا يُنتقل للتالي إلا برفضٍ لشكلٍ أو لاسم؛
- * أما الحصة (٤٢٩) أو المفتاح (٤٠١/٤٠٣) أو الخادم (٥٠٠) فلا تنفع فيها إعادة بشكلٍ آخر. وكلّها في ميزانيةٍ واحدة تحت
- * مهلة دالة Netlify (عشر ثوانٍ). و`trail` يجمع رمز كل محاولة ليُعرف في «تجربة» أين انكسر الطلب.
+ * يُنادى Gemini بواجهة Interactions (الموصى بها لنماذج Gemini 4 بحسب وثائق Google). فإن ازدحم النموذج (٥٠٣) أو فشل (٥٠٠) أو
+ * حُدّت حصّته (٤٢٩) أو لم يوجد لهذا المفتاح (٤٠٤) أو رُفض الطلب (٤٠٠) جُرِّب التالي من النماذج الاحتياطية، وفي آخر المطاف
+ * generateContent بالنموذج الأول. أما المفتاح (٤٠١/٤٠٣) فلا يصلحه نموذجٌ آخر. وكلّها في ميزانيةٍ واحدة تحت مهلة دالة Netlify
+ * (عشر ثوانٍ). و`trail` يجمع رمز كل محاولة ليُعرف في «تجربة» أين انكسر الطلب.
  *
  * وما رُفض فعلًا (وثائق Gemini 4): `thinking_level: minimal` (المدعوم low وmedium وhigh وxhigh) فيُرسل low؛ ومعاملات
  * temperature وtop_p وtop_k أُزيلت فلا تُرسل. وتكفي ميزانيةُ رموزٍ واسعة لأن التفكير يُحسب منها فلا يُقطع النسخ.
  */
-export const transcribe = async (cfg, wavBytes, fetchFn = fetch) => {
+export const transcribe = async (cfg, wavBytes, fetchFn = fetch, env = process.env) => {
   const t0 = Date.now(), budget = 9000;
   const left = (cap) => Math.max(1200, Math.min(cap, budget - (Date.now() - t0)));
   const audio = Buffer.from(wavBytes).toString('base64');
@@ -94,11 +98,11 @@ export const transcribe = async (cfg, wavBytes, fetchFn = fetch) => {
   const bare = cfg.model.replace(/^models\//, '');
   const trail = [];
 
-  const interactions = (extra, cap) => fetchFn(`${BASE}/interactions`, {
+  const interactions = (model, extra, cap) => fetchFn(`${BASE}/interactions`, {
     method: 'POST',
     headers: { ...headers, ...extra },
     body: JSON.stringify({
-      model: bare,
+      model,
       system_instruction: GEMINI_RULES,
       input: [{ type: 'text', text: ask }, { type: 'audio', data: audio, mime_type: 'audio/wav' }],
       generation_config: { max_output_tokens: 2000, thinking_level: 'low' },
@@ -107,14 +111,21 @@ export const transcribe = async (cfg, wavBytes, fetchFn = fetch) => {
   }).catch(() => null);
 
   let last = null;
-  for (const [tag, extra, cap] of [['I', {}, 6500], ['I+rev', { 'api-revision': '2026-05-20' }, 3500]]) {
-    const res = await interactions(extra, cap);
-    trail.push(`${tag}:${res ? res.status : 't/o'}`);
+  const models = [bare, ...fallbacks(env).filter((m) => m !== bare)];
+  for (const [i, model] of models.entries()) {
+    const short = model.replace(/^gemini-/, '');
+    let res = await interactions(model, {}, i === 0 ? 5000 : 3500);
+    trail.push(`${short}:${res ? res.status : 't/o'}`);
+    // الأول وحده: ٤٠٠ قد يكون لغياب ترويسة الإصدار الموثّقة في أمثلة الصوت، فتُجرَّب
+    if (i === 0 && res?.status === 400) {
+      res = await interactions(model, { 'api-revision': '2026-05-20' }, 3000);
+      trail.push(`${short}+rev:${res ? res.status : 't/o'}`);
+    }
     if (res?.ok) return textOf(await res.json());
     last = res;
-    if (!res || ![400, 404].includes(res.status)) break;   // لا شبكة/مهلة، أو علّةٌ لا تصلحها صيغةٌ أخرى
+    if (res && [401, 403].includes(res.status)) throw await failure(res, cfg.key, trail.join(' '));   // المفتاح: لا ينفع غيرُه
+    if (Date.now() - t0 > budget - 1500) break;
   }
-  if (last && ![400, 404].includes(last.status)) throw await failure(last, cfg.key, trail.join(' '));
 
   const res = await fetchFn(`${BASE}/models/${encodeURIComponent(bare)}:generateContent`, {
     method: 'POST',
@@ -124,11 +135,11 @@ export const transcribe = async (cfg, wavBytes, fetchFn = fetch) => {
       contents: [{ role: 'user', parts: [{ inline_data: { mime_type: 'audio/wav', data: audio } }, { text: ask }] }],
       generationConfig: { maxOutputTokens: 2000 },
     }),
-    signal: AbortSignal.timeout(left(4500)),
-  });
-  trail.push(`G:${res.status}`);
-  if (!res.ok) throw await failure(res, cfg.key, trail.join(' '));
-  return textOf(await res.json());
+    signal: AbortSignal.timeout(left(3000)),
+  }).catch(() => null);
+  trail.push(`G:${res ? res.status : 't/o'}`);
+  if (res?.ok) return textOf(await res.json());
+  throw await failure(res || last, cfg.key, trail.join(' '));
 };
 
 /** حدّ استعمالٍ لكل مستخدم: خمسون مقطعًا في الخمس دقائق (جلسةٌ كاملة بضعة عشر). في ذاكرة النسخة فيكفي ردعًا لا حسابًا. */

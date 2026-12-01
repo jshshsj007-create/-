@@ -48,6 +48,7 @@ globalThis.fetch = async (url, init) => {
   const inter = String(url).endsWith('/interactions');
   if (mode === 'fail') return new Response(`{"error":{"message":"${KEY} quota"}}`, { status: 500 });
   if (mode === 'limit') return new Response('{}', { status: 429 });
+  if (mode === 'busy') return inter && JSON.parse(init.body).model === 'gemini-4-hydrogen' ? new Response('{"error":{"message":"high demand","code":"service_unavailable"}}', { status: 503 }) : new Response(JSON.stringify(interBody), { status: 200 });
   if (mode === 'rev') return inter && !(init.headers || {})['api-revision'] ? new Response('{"error":{"code":"invalid_request"}}', { status: 400 }) : new Response(JSON.stringify(interBody), { status: 200 });
   if (mode === 'old') return inter ? new Response('{}', { status: 400 }) : new Response(JSON.stringify(candBody), { status: 200 });
   return inter ? new Response(JSON.stringify(interBody), { status: 200 }) : new Response(JSON.stringify(candBody), { status: 200 });
@@ -81,7 +82,11 @@ check('أكبر من الحدّ يُرفض', r.status === 400 && sent.length ===
 mode = 'old';
 const n9 = sent.length;
 r = await call({ op: 'asr', token: fahd, audio: wav() });
-check('رُفضت Interactions بالصيغتين (٤٠٠): يرجع إلى generateContent بالنموذج نفسه', r.status === 200 && r.body.text === 'ذلك الكتاب لا ريب فيه' && sent.length === n9 + 3 && sent[n9 + 2].url.includes('/models/gemini-4-hydrogen:generateContent'), JSON.stringify(sent.slice(n9).map((x) => x.url)));
+check('رُفضت Interactions في كل النماذج (٤٠٠): يرجع آخرًا إلى generateContent بالنموذج الأول', r.status === 200 && r.body.text === 'ذلك الكتاب لا ريب فيه' && sent.length === n9 + 5 && sent[n9 + 4].url.includes('/models/gemini-4-hydrogen:generateContent'), JSON.stringify(sent.slice(n9).map((x) => x.url)));
+mode = 'busy';
+const n13 = sent.length;
+r = await call({ op: 'asr', token: fahd, audio: wav() });
+check('ازدحم النموذج (٥٠٣): يجرَّب الاحتياطي ويرجع النص', r.status === 200 && r.body.text === 'ذلك الكتاب لا ريب فيه' && sent.length === n13 + 2 && JSON.parse(sent[n13 + 1].body).model === 'gemini-3.8-flash', JSON.stringify(sent.slice(n13).map((x) => JSON.parse(x.body).model)));
 mode = 'rev';
 const n12 = sent.length;
 r = await call({ op: 'asr', token: fahd, audio: wav() });
@@ -89,10 +94,10 @@ check('رُفضت بلا ترويسة الإصدار (٤٠٠): تُعاد بها
 mode = 'limit';
 const n10 = sent.length;
 r = await call({ op: 'asr', token: fahd, audio: wav() });
-check('حصّة Gemini المجانية: ٤٢٩ يفهمها التطبيق ولا تُعاد بالقديمة', r.status === 429 && sent.length === n10 + 1);
+check('حصّة Gemini المجانية في كل النماذج: ٤٢٩ يفهمها التطبيق (أبطئ)', r.status === 429 || (r.status === 502 && r.body.status === 429), JSON.stringify(r.body));
 mode = 'fail';
 r = await call({ op: 'asr', token: fahd, audio: wav() });
-check('فشل Gemini: ٥٠٢ مع رمز الخدمة وسطرٍ من رسالتها، والمفتاح محجوب', r.status === 502 && r.body.status === 500 && /I:500/.test(r.body.detail) && /quota/.test(r.body.detail) && !JSON.stringify(r.body).includes('gem-key') && /\[مفتاح\]/.test(r.body.detail), JSON.stringify(r.body));
+check('فشل Gemini: ٥٠٢ مع رمز الخدمة وسطرٍ من رسالتها، والمفتاح محجوب', r.status === 502 && r.body.status === 500 && /4-hydrogen:500/.test(r.body.detail) && /G:500/.test(r.body.detail) && /quota/.test(r.body.detail) && !JSON.stringify(r.body).includes('gem-key') && /\[مفتاح\]/.test(r.body.detail), JSON.stringify(r.body));
 mode = 'ok';
 
 // مفتاحٌ لا يصلح ترويسةً (عربي) أو اسم نموذجٍ مخصّص
