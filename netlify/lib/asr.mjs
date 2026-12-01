@@ -142,11 +142,11 @@ export const transcribe = async (cfg, wavBytes, fetchFn = fetch, env = process.e
   throw await failure(res || last, cfg.key, trail.join(' '));
 };
 
-/** حدّ استعمالٍ لكل مستخدم: خمسون مقطعًا في الخمس دقائق (جلسةٌ كاملة بضعة عشر). في ذاكرة النسخة فيكفي ردعًا لا حسابًا. */
+/** حدّ استعمالٍ لكل مستخدم: مئةٌ وخمسون مقطعًا في الخمس دقائق. القراءةُ الطويلة المتواصلة تُنتج مقطعًا كل ٥–٨ ثوانٍ (٦٠ فأكثر)، والحدُّ القديم (٥٠) كان يرمي مقاطعها بصمتٍ فيقف التسميع. في ذاكرة النسخة فيكفي ردعًا لا حسابًا. */
 const hits = new Map();
 export const asrThrottled = (uid, now = Date.now()) => {
   const win = (hits.get(uid) || []).filter((t) => now - t < 300000);
-  if (win.length >= 50) { hits.set(uid, win); return true; }
+  if (win.length >= 150) { hits.set(uid, win); return true; }
   win.push(now); hits.set(uid, win);
   return false;
 };

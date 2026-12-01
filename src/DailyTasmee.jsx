@@ -203,9 +203,16 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
     const a = advance(r.words, r.cursor, text, { level: r.level, final: false, solid, clipped: afterCut });
     (a.doubts || []).forEach((d) => r.doubts.add(d));
     if (r.log.length < 80) r.log.push({ t: Date.now() - r.startedAt, mode: 'acc', solid, secs: Math.round(secs * 10) / 10, ms, heard: text, base: r.cursor, cursor: a.cursor, bad: a.bad, rt: Math.round((ms / (secs * 1000)) * 100) / 100 });
-    if (a.cursor > r.cursor) { r.cursor = a.cursor; setCursor(a.cursor); setBad(-1); }
+    const moved = a.cursor > r.cursor;
+    if (moved) { r.cursor = a.cursor; setCursor(a.cursor); setBad(-1); r.stall = 0; }
     if (a.done) { finish(true); return; }
-    if (a.bad < 0) { r.lastBad = -1; return; }
+    if (a.bad < 0) {
+      r.lastBad = -1;
+      // يتكلّم ولا يتقدّم المؤشّر ولا «أعد»: يقف الطالب ويعيد بلا ردّ. بعد مقطعين كذلك نمرّر الكلمة موضعَ شكٍّ ولا نحبسه
+      if (!moved) { r.stall = (r.stall || 0) + 1; if (r.stall >= 2) { r.stall = 0; passWord(r.cursor); } }
+      return;
+    }
+    r.stall = 0;
     if (r.lastBad === a.bad) { passWord(a.bad); return; }   // أعاد الكلمة وعلقت ثانيةً: عجزُ سماعٍ لا خطأ
     r.lastBad = a.bad;
     r.repeats += 1; setRepeats(r.repeats);
@@ -252,6 +259,10 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
       const ms = Date.now() - t0;
       if (res.status === 503) {
         setAsrOn(false); setMsg('خدمة «دقيق» غير مفعّلة. استعمل «سريع».'); finish(false);
+      } else if (res.status === 429 && !item.retried) {
+        // لا يُرمى كلامُ الطالب: يُعاد المقطع بعد لحظة
+        r.queue.unshift({ ...item, retried: true });
+        await new Promise((ok) => setTimeout(ok, 2500));
       } else if (res.status === 429) {
         setMsg('أبطئ قليلًا بين المقاطع.');
       } else if (!res.ok && !item.retried && [0, 500, 502, 503, 504].includes(res.status)) {
