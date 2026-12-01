@@ -315,9 +315,19 @@ export const advance = (expected, cursor, heardText, opts = {}) => {
   // أو قفزًا إلى موضعٍ آخر، وتُحكم الكلمة كما كانت. (وأول المقطع يكفيه ما بعده إن كان المؤشّر قد تقدّم.)
   const doubts = [];
   const around = (i) => fragment || (r.status[i + 1] === 'ok' && (i === 0 ? cursor > 0 : r.status[i - 1] === 'ok'));
-  let k = 0;
+  let k = 0, lastSoft = -99;
   while (k < r.status.length && (r.status[k] === 'ok' || (tiered && weak(k) && around(k)))) {
-    if (r.status[k] !== 'ok') { doubts.push(cursor + k); r.status[k] = 'ok'; }   // يُعدّ مقروءًا لتصحّ «around» لما بعده
+    if (r.status[k] !== 'ok') {
+      /**
+       * كلمةٌ واحدة مبدَّلة بما يشبهها (يعلمون ← تعلمون) غالبًا التباسُ سماعٍ فتُمرَّر شكًّا. أما كلمتان من هذا النوع
+       * في أربع كلماتٍ فجملةٌ قُرئت خطأً (والتعرّف قلّما يخطئ مرّتين متقاربتين): لا تُمرَّر الثانية فيُقال «أعد».
+       * (القصيرة ثلاثة أحرفٍ فأقل لا تُعدّ: تلتبس بكثرة.)
+       */
+      const soft = r.status[k] === 'wrong' && letters(k) > 3;
+      if (soft && k - lastSoft <= 4 && !fragment) break;
+      if (soft) lastSoft = k;
+      doubts.push(cursor + k); r.status[k] = 'ok';   // يُعدّ مقروءًا لتصحّ «around» لما بعده
+    }
     k++;
   }
   const next = cursor + k;

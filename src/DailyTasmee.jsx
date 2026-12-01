@@ -55,6 +55,7 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
   const [slow, setSlow] = useState(false);
   const [doneWords, setDoneWords] = useState(0);
   const [micLive, setMicLive] = useState(false);          // هل الجهاز يستمع فعلًا الآن (لا «أسمعك» وهو معلَّق)
+  const [doubtIdx, setDoubtIdx] = useState([]);          // كلماتٌ مرّت شكًّا: تُلوَّن برتقاليةً فيرى الطالب أن فيها التباسًا بدل أن تُحسب صحيحةً بصمت
   const [doubtCount, setDoubtCount] = useState(0);    // مواضع التبس سماعُها فمرّت دون «أعد»: تُراجَع مع الشيخ
   const [reveal, setReveal] = useState([]);              // فهارس الكلمات التي كشفها الطالب بنفسه
   // onSave يتغيّر مع كل رسم (يحمل بيانات التطبيق وقتها): الدوال المحفوظة بلا اعتماديات تُحفظ عبر مرجعٍ لئلا تحفظ فوق بياناتٍ أقدم
@@ -171,7 +172,7 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
           ms: Date.now() - r.startedAt,
         });
       }
-      setFrom(sm.from); setTo(sm.to); setDoneWords(sm.words); setDoubtCount(r.doubts?.size || 0);
+      setFrom(sm.from); setTo(sm.to); setDoneWords(sm.words); setDoubtCount(r.doubts?.size || 0); setDoubtIdx([...(r.doubts || [])]);
       setPhase('done');
     } else setPhase('stopped');
   };
@@ -208,7 +209,7 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
     // ما قيل قبل القراءة (تعوّذ، بسملة) ليس منها: يُقصّ من أول النصّ ما دام المؤشّر لم يتقدّم بعد
     if (r.cursor === r.start) text = trimLead(r.words, r.cursor, text);
     const a = advance(r.words, r.cursor, text, { level: r.level, final: false, solid, clipped: afterCut });
-    (a.doubts || []).forEach((d) => r.doubts.add(d));
+    (a.doubts || []).forEach((d) => r.doubts.add(d)); if (a.doubts?.length) setDoubtIdx([...r.doubts]);
     if (r.log.length < 80) r.log.push({ t: Date.now() - r.startedAt, mode: 'acc', solid, secs: Math.round(secs * 10) / 10, ms, heard: text, base: r.cursor, cursor: a.cursor, bad: a.bad, rt: Math.round((ms / (secs * 1000)) * 100) / 100 });
     const moved = a.cursor > r.cursor;
     if (moved) { r.cursor = a.cursor; setCursor(a.cursor); setBad(-1); r.stall = 0; }
@@ -241,7 +242,7 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
    */
   const passWord = (idx) => {
     const r = R.current;
-    r.doubts.add(idx);
+    r.doubts.add(idx); setDoubtIdx([...r.doubts]);
     r.cursor = idx + 1; setCursor(r.cursor); setBad(-1); setReveal([]);
     r.lastBad = -1; r.epoch += 1; r.queue = []; r.pending = []; r.lastReason = 'silence';
     if (r.log.length < 80) r.log.push({ t: Date.now() - r.startedAt, passed: idx });
@@ -355,7 +356,7 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
       const k = a.cursor - 4, hc = a.hend[k - 1 - r.base];
       if (hc > 0) { r.skipH = (r.skipH || 0) + hc; r.base = k; }
     }
-    (a.doubts || []).forEach((d) => r.doubts.add(d));
+    (a.doubts || []).forEach((d) => r.doubts.add(d)); if (a.doubts?.length) setDoubtIdx([...r.doubts]);
     if (r.log.length < 80) r.log.push({ t: Date.now() - r.startedAt, fin: !!isFinal, heard: cands.length > 1 ? cands : cands[0], base: r.base, cursor: a.cursor, bad: a.bad });
     if (a.cursor > r.cursor) { r.cursor = a.cursor; setCursor(a.cursor); setBad(-1); }
     if (a.done) { finish(true); return; }
@@ -439,7 +440,7 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
     if (!acc && !SR && !test?.makeRec) { setMsg('هذا المتصفح لا يدعم التعرّف على الكلام. جرّب Chrome على أندرويد، أو Safari على آيفون حديث.'); return; }
     const r = R.current;
     Object.assign(r, { heardOnce: false, capFails: 0, words: E, base: 0, cursor: 0, repeats: 0, hints: 0, startedAt: Date.now(), level, practice, speak, surah, from, to, active: true, engine: acc ? 'accurate' : 'fast', fails: 0, doubts: new Set(), lastReason: 'silence', lastBad: -1, auto, located: !auto, start: 0, epoch: 0, queue: [], pending: [], muted: false, log: [], seen: { idx: -1, n: 0 } });
-    setWords(E); setStart(0); setDoneWords(0); setCursor(0); setBad(-1); setReveal([]); setHeard(''); setRepeats(0); setHints(0); setMsg('');
+    setWords(E); setStart(0); setDoneWords(0); setCursor(0); setBad(-1); setReveal([]); setDoubtIdx([]); setHeard(''); setRepeats(0); setHints(0); setMsg('');
     // من نقرة الطالب: وحدها تُفتح فيها الصوتيات على الجوال، فنهيّئ النبرة والنطق هنا لا عند أول «أعد»
     try {
       if (!r.ctx) { const AC = window.AudioContext || window.webkitAudioContext; if (AC) r.ctx = new AC(); }
@@ -645,12 +646,13 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
             {waiting
               ? <span className="text-sm text-slate-400">اقرأ من أي آية في السورة، وأعرف مكانك من أول كلماتك.</span>
               : words.map((x, i) => (i < start ? null : (
-                <span key={i} className={`inline-block mx-0.5 ${i < cursor ? 'text-green-700' : i === bad ? 'text-red-600 font-bold' : 'text-slate-300'}`}>
+                <span key={i} className={`inline-block mx-0.5 ${i < cursor ? (doubtIdx.includes(i) ? 'text-amber-600 underline decoration-dotted' : 'text-green-700') : i === bad ? 'text-red-600 font-bold' : 'text-slate-300'}`}>
                   {shown(i) ? x.raw : '••••'}
                 </span>
               )))}
           </div>
 
+          {doubtIdx.some((i) => i >= start && i < cursor) && <div className="text-[11px] text-amber-700 mt-2" data-testid="daily-doubt-legend">الكلمات البرتقالية لم أتأكد من سماعها: راجعها.</div>}
           <div className="text-[11px] text-slate-400 mt-3 min-h-[16px]" data-testid="daily-heard">{heard ? `سمعتُ: ${heard}` : 'ابدأ القراءة…'}</div>
           {msg && <div className="text-red-600 text-sm mt-2">{msg}</div>}
           <div className="flex flex-wrap gap-2 mt-3">
@@ -668,7 +670,7 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
           <div className="w-12 h-12 rounded-full bg-green-600 text-white flex items-center justify-center mx-auto mb-2"><Check size={26} /></div>
           <div className="text-green-800 font-extrabold text-lg">أحسنت! أتممتَ المدى</div>
           <div className="text-sm text-green-700 mt-1">{SURAHS[surah - 1]} ({from}–{to}) · {adad(doneWords || words.length, WORD)} · {repeats ? `أعدتَ ${adad(repeats, 'time')}` : 'بلا إعادة'}{hints ? ` · تلميحات ${hints}` : ''}</div>
-          {doubtCount > 0 && <div className="text-xs text-amber-700 mt-2" data-testid="daily-doubts">مواضع لم أتأكد من سماعها: {doubtCount}. راجعها مع الشيخ.</div>}
+          {doubtCount > 0 && <div className="text-xs text-amber-700 mt-2" data-testid="daily-doubts">مواضع لم أتأكد من سماعها: {doubtCount}{doubtIdx.length ? ` («${doubtIdx.slice().sort((a, b) => a - b).slice(0, 8).map((i) => words[i]?.raw).filter(Boolean).join('، ')}»)` : ''}. راجعها مع الشيخ.</div>}
           {practice && <div className="text-xs text-slate-500 mt-2">كانت تجربة، فلم تُحفظ.</div>}
           {practice && (
             <div className="mt-3">
