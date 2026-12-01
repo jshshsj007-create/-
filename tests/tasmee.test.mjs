@@ -293,6 +293,19 @@ test('بعد إعادة تشغيل تعرّف الجوال قد يضيع ما ق
   assert.ok(advance(E, 2, heard, { level: 'normal', final: false, clipped: true }).bad >= 0);   // الحدّ الافتراضي أربع
 });
 
+test('كلامٌ خاطئ يتبعه صحيحٌ ليس «بدايةً ضاعت»: يُقال «أعد» (وقع: يُكمَل للطالب جملةٌ لم يقلها)', () => {
+  const E = words(2, 1, 12);
+  const w = E.map((x) => x.w);
+  for (const o of [{ clipped: true, maxGap: 12 }, { clipped: true }]) {
+    const wrong2 = advance(E, 0, ['كتاب', 'ربنا', ...w.slice(3, 20)].join(' '), { level: 'normal', final: false, ...o });
+    assert.equal(wrong2.bad, 0, 'خطآن في أول الكلام ثم صحيح');
+    const wrong4 = advance(E, 0, ['وقال', 'الذين', 'كفروا', 'لهم', ...w.slice(6, 22)].join(' '), { level: 'normal', final: false, ...o });
+    assert.equal(wrong4.bad, 0, 'أربع كلماتٍ خاطئة ثم صحيح');
+  }
+  const lost = advance(E, 0, w.slice(8, 24).join(' '), { level: 'normal', final: false, clipped: true, maxGap: 12 });
+  assert.equal(lost.bad, -1, 'ضاع أول الكلام نظيفًا (يبدأ بكلمةٍ صحيحة): يُمرَّر');
+});
+
 test('البداية من منتصف السورة: يُعرف الموضع من أول كلماتٍ ثلاث', () => {
   const E = words(78, 1, 40);
   const at = (a) => E.findIndex((x) => x.ayah === a);

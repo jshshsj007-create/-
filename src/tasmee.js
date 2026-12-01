@@ -159,6 +159,7 @@ export const judge = (expected, heardText, { level = 'normal', final = false, so
   const status = new Array(n).fill('pending');
   const hend = new Array(n).fill(0);     // كم كلمةً خامًا من المسموع استُهلكت حتى هذه المتوقَّعة (لنقصّ المقروء من النص ونُبقي المؤشّر قريبًا)
   const rawThrough = (jj) => (HC ? HC.slice(0, jj).reduce((a, b) => a + b, 0) : jj);
+  const hw = new Array(n).fill('');       // الكلمة المسموعة المحاذية لكل متوقَّعة (لنفرّق التباس السماع من خطأ القراءة بطول الكلمة)
   const simv = new Array(n).fill(null);   // أفضل تشابهٍ حاذى الكلمة: يفرّق خطأً ظاهرًا من التباسِ سماع
   if (!n) return { status, simv, hend, ok: 0, firstBad: -1, done: true, reached: -1 };
 
@@ -202,12 +203,12 @@ export const judge = (expected, heardText, { level = 'normal', final = false, so
     if (mv === 1) {
       const s = sm(E[i - 1], H[j - 1]);
       status[i - 1] = s >= theta ? 'ok' : 'wrong'; simv[i - 1] = s;
-      hend[i - 1] = rawThrough(j); matched[i - 1] = true; i--; j--;
+      hend[i - 1] = rawThrough(j); hw[i - 1] = H[j - 1]; matched[i - 1] = true; i--; j--;
     } else if (mv === 2) { status[i - 1] = 'missing'; simv[i - 1] = 0; hend[i - 1] = rawThrough(j); i--; }
     else if (mv === 3) { j--; }
     else if (mv === 4) {
       const s = sm(E[i - 1], H[j - 2] + H[j - 1]);
-      status[i - 1] = s >= theta ? 'ok' : 'wrong'; simv[i - 1] = s; hend[i - 1] = rawThrough(j); matched[i - 1] = true; i--; j -= 2;
+      status[i - 1] = s >= theta ? 'ok' : 'wrong'; simv[i - 1] = s; hend[i - 1] = rawThrough(j); hw[i - 1] = H[j - 2] + H[j - 1]; matched[i - 1] = true; i--; j -= 2;
     } else {
       const s = Math.min(sm(E[i - 2] + E[i - 1], H[j - 1]), 1);
       status[i - 1] = status[i - 2] = s >= theta ? 'ok' : 'wrong'; simv[i - 1] = simv[i - 2] = s; hend[i - 1] = hend[i - 2] = rawThrough(j); matched[i - 1] = matched[i - 2] = true; i -= 2; j--;
@@ -219,7 +220,7 @@ export const judge = (expected, heardText, { level = 'normal', final = false, so
 
   const ok = status.filter((s) => s === 'ok').length;
   const firstBad = status.findIndex((s) => s === 'wrong' || s === 'missing');
-  return { status, simv, hend, ok, firstBad, done: ok === n, reached };
+  return { status, simv, hend, hw, ok, firstBad, done: ok === n, reached };
 };
 
 /** بلا «ال» التعريف: «صمد» تُسمع لـ«الصمد» ولا تعني الحذف عند من يقارن الجذر. */
@@ -283,7 +284,9 @@ export const advance = (expected, cursor, heardText, opts = {}) => {
         const rg = judge(rest.slice(g), heardText, opts);
         const nH = norm(heardText).split(' ').filter(Boolean).length;
         // وذيلٌ من كلمةٍ واحدةٍ طويلةٍ تطابق موضعًا قريبًا يكفي كذلك
-        if (rg.status[0] === 'ok' && ((rg.status[1] === 'ok' && rest[g].w.length + rest[g + 1].w.length >= 6 && (g <= 4 || rg.status[2] === 'ok')) || (nH === 1 && g <= 4 && rest[g].w.length >= 5))) {
+        // وشرط: يبدأ المسموع بنفس الكلمة المتوقَّعة بلا كلماتٍ زائدةٍ قبلها (hend[0] ≤ 1). فكلامٌ خاطئٌ يتبعه صحيحٌ ليس «بدايةً ضاعت»،
+        // وإلا قفز فوق الخطأ وأُكمل للطالب جملةٌ لم يقلها (وقع).
+        if (rg.status[0] === 'ok' && (rg.hend[0] || 0) <= 1 && ((rg.status[1] === 'ok' && rest[g].w.length + rest[g + 1].w.length >= 6 && (g <= 4 || rg.status[2] === 'ok')) || (nH === 1 && g <= 4 && rest[g].w.length >= 5))) {
           const inner = advance(expected, cursor + g, heardText, { ...opts, clipped: false });
           const skipped = Array.from({ length: g }, (_, i) => cursor + i);
           return { ...inner, shift: g, doubts: [...skipped, ...(inner.doubts || [])] };
@@ -307,7 +310,11 @@ export const advance = (expected, cursor, heardText, opts = {}) => {
     const st = r.status[i];
     // أول كلمةٍ في مقطعٍ جاء بعد قطعٍ منّا (لا بعد سكوت الطالب) قد تكون قُصّ أولُها: لا تُحكم وحدها (`clipped`)
     if (opts.clipped && i === 0 && (st === 'missing' || st === 'wrong') && !(fragment && st === 'wrong' && (r.simv[i] ?? 0) < 0.5)) return true;
-    if (st === 'wrong') return (r.simv[i] ?? 0) >= 0.5 || (letters(i) <= 3 && !fragment);   // ذيلٌ قصير: القصيرةُ المبدَّلة بما لا يشبهها خطأٌ ظاهر
+    // كلمةٌ طويلةٌ مبدَّلة بما يشبهها (يعلمون ← تعلمون) كانت تُمرَّر شكًّا، فتمرّ جملٌ خاطئةٌ كاملةٌ ويكمل الطالب (شكواه).
+    // الآن لا يُمرَّر إلا القصيرُ (ثلاثةُ أحرفٍ فأقل: «في»، «من»، «هدى») فهو الذي يلتبس سماعُه حقًّا؛ والطويل المخالف يُقال فيه «أعد».
+    // وما سُمع مختلفًا في الطول بحرفين فأكثر («الشافعي» للـ«الشفع») فهو في الغالب سماعٌ ملتبس لا قراءةٌ خاطئة: يُمرَّر.
+    // أما بدلُ حرفٍ في كلمةٍ بالطول نفسه (يعلمون/تعلمون) فهو ما يخطئ فيه الطالب فعلًا: «أعد».
+    if (st === 'wrong') return (letters(i) <= 3 && !fragment) || ((r.simv[i] ?? 0) >= 0.5 && Math.abs((r.hw[i] || '').length - rest[i].w.length) >= 2);
     if (st === 'missing') return letters(i) <= 3;
     return false;
   };

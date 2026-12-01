@@ -341,7 +341,7 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
     let best = null;
     for (const c of cands) {
       // بعد (إعادة) تشغيل التعرّف يضيع أول ما قيل قبل أن يبدأ الاستماع: كلماتٌ ناقصةٌ من أول النص لا تُحسب خطأً (clipped)
-      const a = advance(r.words, r.base, c, { level: r.level, final: false, clipped: !!r.fresh, maxGap: 12 });
+      const a = advance(r.words, r.base, c, { level: r.level, final: false, clipped: !!r.fresh && r.cursor === r.base, maxGap: 12 });
       const aOk = a.bad < 0, bOk = best && best.bad < 0;
       if (!best || (aOk && !bOk) || (aOk === bOk && a.cursor > best.cursor)) best = a;
     }
