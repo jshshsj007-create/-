@@ -207,12 +207,17 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
     if (moved) { r.cursor = a.cursor; setCursor(a.cursor); setBad(-1); r.stall = 0; }
     if (a.done) { finish(true); return; }
     if (a.bad < 0) {
-      r.lastBad = -1;
+      r.lastBad = -1; r.softBad = -1;
       // يتكلّم ولا يتقدّم المؤشّر ولا «أعد»: يقف الطالب ويعيد بلا ردّ. بعد مقطعين كذلك نمرّر الكلمة موضعَ شكٍّ ولا نحبسه
       if (!moved) { r.stall = (r.stall || 0) + 1; if (r.stall >= 2) { r.stall = 0; passWord(r.cursor); } }
       return;
     }
     r.stall = 0;
+    // مقطعٌ من كلمةٍ واحدة هو أضعفُ ما يسمعه النموذج (هلوسةٌ على نَفَسٍ أو كلمةٍ ناقصة): لا يُقال فيه «أعد» من أول مرة،
+    // فإن تكرّر الخطأ نفسُه في المقطع التالي أُعلن. (طالبٌ مبتدئ يقرأ كلمةً كلمة يتأخّر تنبيهه مقطعًا واحدًا فقط.)
+    const nHeard = text.trim().split(/\s+/).filter(Boolean).length;
+    if (nHeard <= 1 && r.softBad !== a.bad) { r.softBad = a.bad; return; }
+    r.softBad = -1;
     if (r.lastBad === a.bad) { passWord(a.bad); return; }   // أعاد الكلمة وعلقت ثانيةً: عجزُ سماعٍ لا خطأ
     r.lastBad = a.bad;
     r.repeats += 1; setRepeats(r.repeats);
