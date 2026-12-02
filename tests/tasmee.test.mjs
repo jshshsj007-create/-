@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { norm, sim, wordsOf, judge, advance, locateStart, looksLikeNoise, trimLead, LEVELS } from '../src/tasmee.js';
+import { norm, sim, wordsOf, judge, advance, locateStart, looksLikeNoise, trimLead, setVocab, LEVELS } from '../src/tasmee.js';
 
 const quran = JSON.parse(fs.readFileSync(new URL('../public/quran.json', import.meta.url), 'utf8'));
 let passed = 0;
@@ -321,6 +321,23 @@ test('«عادي»: حرفٌ واحدٌ مغيَّرٌ في كلمةٍ طويل�
   assert.ok(advance(E, 0, bad.join(' '), { level: 'normal', final: true }).bad >= 0, `تغيير حرفٍ في «${w[i]}»`);
   assert.equal(judge(words(1, 1, 7), 'بسم الله الرحمان الرحيم الحمد لله رب العالمين الرحمان الرحيم مالك يوم الدين', { final: false }).status.slice(0, 3).join(), 'ok,ok,ok');
   assert.equal(judge(words(2, 1, 2), 'الم ذلك الكتاب لا ريب فيه هدى المتقين', { final: true }).status[7], 'ok');   // «للمتقين» تُسمع «المتقين»
+});
+
+test('مفردات القرآن: كلمةٌ قصيرة بُدّلت بقرآنيةٍ أخرى (لم/لن) خطأ يُعلَن، وهلوسةُ تعرّفٍ لا وجود لها (تاوي) تُمرَّر شكًّا', () => {
+  const V = new Set();
+  for (let i = 1; i <= quran.s.length; i++) words(i, 1, quran.s[i - 1].length).forEach((w) => V.add(w.w));
+  setVocab(V);
+  try {
+    const E = words(112, 1, 4);
+    const o = { level: 'normal', final: true, shortReal: true };
+    assert.equal(advance(E, 0, 'قل هو الله أحد الله الصمد لن يلد ولم يولد ولم يكن له كفوا أحد', o).bad, 6, '«لم» ← «لن»');
+    assert.equal(advance(E, 0, 'قل هو الله أحد الله الصمد لم يلد ولم يولد ولم يكن له كفوا أحد', o).bad, -1);
+    // هلوسةٌ: «تاوي» ليست كلمةً في القرآن وتشبه «تأويل»
+    const F = words(12, 6, 6);
+    const text = F.map((x) => (x.w === 'تاويل' ? 'تاوي' : x.w)).join(' ');
+    assert.equal(advance(F, 0, text, { level: 'normal', final: true }).bad, -1);
+    assert.equal(advance(F, 0, text, { level: 'strict', final: true }).bad >= 0, true);
+  } finally { setVocab(null); }
 });
 
 test('البداية من منتصف السورة: يُعرف الموضع من أول كلماتٍ ثلاث', () => {

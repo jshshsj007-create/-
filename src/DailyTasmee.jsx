@@ -11,7 +11,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Mic, MicOff, Check, RotateCcw, Volume2, Eye, ChevronLeft } from 'lucide-react';
 import { SURAHS } from './khayr.js';
-import { wordsOf, advance, locateStart, looksLikeNoise, trimLead, norm } from './tasmee.js';
+import { wordsOf, advance, locateStart, looksLikeNoise, trimLead, norm, setVocab } from './tasmee.js';
 import { say as adad } from './adad.js';
 import { createSegmenter, resample, openMic, wavBase64 } from './mic.js';
 
@@ -99,6 +99,13 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
 
   // «دقيق» لا يُستعمل إلا والخدمة مفعّلة؛ ومن لم يختر بعدُ يأخذ الأدقّ المتاح
   const useServer = asrOn === true && engine !== 'fast';
+  // مفردات القرآن لتمييز هلوسة التعرّف (شكلٌ لا وجود له) من كلمةٍ قالها الطالب
+  useEffect(() => {
+    if (!quran?.s) return;
+    const v = new Set();
+    for (let i = 1; i <= quran.s.length; i++) wordsOf(quran, i, 1, quran.s[i - 1].length).forEach((w) => v.add(w.w));
+    setVocab(v);
+  }, [quran]);
   const count = quran?.s?.[surah - 1]?.length || 0;
 
   /** نبرةٌ قصيرة + اهتزاز: تصل حتى لو جهازه بلا صوتٍ عربي للنطق أو كتم النطق، فلا يضيع «أعد». */
@@ -208,7 +215,7 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
     r.unheard = 0;
     // ما قيل قبل القراءة (تعوّذ، بسملة) ليس منها: يُقصّ من أول النصّ ما دام المؤشّر لم يتقدّم بعد
     if (r.cursor === r.start) text = trimLead(r.words, r.cursor, text);
-    const a = advance(r.words, r.cursor, text, { level: r.level, final: false, solid, clipped: afterCut });
+    const a = advance(r.words, r.cursor, text, { level: r.level, final: false, solid, clipped: afterCut, shortReal: true });
     (a.doubts || []).forEach((d) => r.doubts.add(d)); if (a.doubts?.length) setDoubtIdx([...r.doubts]);
     if (r.log.length < 80) r.log.push({ t: Date.now() - r.startedAt, mode: 'acc', solid, secs: Math.round(secs * 10) / 10, ms, heard: text, base: r.cursor, cursor: a.cursor, bad: a.bad, rt: Math.round((ms / (secs * 1000)) * 100) / 100 });
     const moved = a.cursor > r.cursor;
@@ -341,7 +348,7 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
     let best = null;
     for (const c of cands) {
       // بعد (إعادة) تشغيل التعرّف يضيع أول ما قيل قبل أن يبدأ الاستماع: كلماتٌ ناقصةٌ من أول النص لا تُحسب خطأً (clipped)
-      const a = advance(r.words, r.base, c, { level: r.level, final: false, clipped: !!r.fresh && r.cursor === r.base, maxGap: 12 });
+      const a = advance(r.words, r.base, c, { level: r.level, final: false, clipped: !!r.fresh && r.cursor === r.base, maxGap: 12, shortReal: true });
       const aOk = a.bad < 0, bOk = best && best.bad < 0;
       if (!best || (aOk && !bOk) || (aOk === bOk && a.cursor > best.cursor)) best = a;
     }
