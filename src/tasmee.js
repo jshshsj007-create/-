@@ -314,7 +314,7 @@ export const advance = (expected, cursor, heardText, opts = {}) => {
     // الآن لا يُمرَّر إلا القصيرُ (ثلاثةُ أحرفٍ فأقل: «في»، «من»، «هدى») فهو الذي يلتبس سماعُه حقًّا؛ والطويل المخالف يُقال فيه «أعد».
     // وما سُمع مختلفًا في الطول بحرفين فأكثر («الشافعي» للـ«الشفع») فهو في الغالب سماعٌ ملتبس لا قراءةٌ خاطئة: يُمرَّر.
     // أما بدلُ حرفٍ في كلمةٍ بالطول نفسه (يعلمون/تعلمون) فهو ما يخطئ فيه الطالب فعلًا: «أعد».
-    if (st === 'wrong') return (letters(i) <= 3 && !fragment) || ((r.simv[i] ?? 0) >= 0.5 && Math.abs((r.hw[i] || '').length - rest[i].w.length) >= 2);
+    if (st === 'wrong') return (letters(i) <= 3 && !fragment && (r.simv[i] ?? 0) >= 0.3) || ((r.simv[i] ?? 0) >= 0.5 && Math.abs((r.hw[i] || '').length - rest[i].w.length) >= 2);
     if (st === 'missing') return letters(i) <= 3;
     return false;
   };
