@@ -313,6 +313,16 @@ test('كلمةٌ قصيرة مبدَّلة بما لا يشبهها أبدًا (
   assert.equal(E[a.bad].w, 'له');
 });
 
+test('«عادي»: حرفٌ واحدٌ مغيَّرٌ في كلمةٍ طويلةٍ (٧ أحرفٍ فأكثر) خطأٌ يُعلَن، والإملاءُ الشائع (الرحمان، للمتقين←المتقين) يُقبل', () => {
+  const E = words(2, 1, 12);
+  const w = E.map((x) => x.w);
+  const i = w.findIndex((x) => x.length >= 7);
+  const bad = w.slice(0, 12); bad[i] = bad[i].slice(0, 2) + 'ز' + bad[i].slice(3);
+  assert.ok(advance(E, 0, bad.join(' '), { level: 'normal', final: true }).bad >= 0, `تغيير حرفٍ في «${w[i]}»`);
+  assert.equal(judge(words(1, 1, 7), 'بسم الله الرحمان الرحيم الحمد لله رب العالمين الرحمان الرحيم مالك يوم الدين', { final: false }).status.slice(0, 3).join(), 'ok,ok,ok');
+  assert.equal(judge(words(2, 1, 2), 'الم ذلك الكتاب لا ريب فيه هدى المتقين', { final: true }).status[7], 'ok');   // «للمتقين» تُسمع «المتقين»
+});
+
 test('البداية من منتصف السورة: يُعرف الموضع من أول كلماتٍ ثلاث', () => {
   const E = words(78, 1, 40);
   const at = (a) => E.findIndex((x) => x.ayah === a);

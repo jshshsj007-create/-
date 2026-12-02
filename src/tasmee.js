@@ -51,8 +51,8 @@ const CONFUSABLE = (() => {
 const WEAK = new Set(['ا', 'و', 'ي']);
 
 /** مسافة التحرير بين كلمتين، ونصف الخطأ للمتقارب. */
-const editDist = (a, b, weak = 1) => {
-  const ic = (c) => (WEAK.has(c) ? weak : 1);
+const editDist = (a, b, weak = 1, alef = weak) => {
+  const ic = (c) => (c === 'ا' ? alef : WEAK.has(c) ? weak : 1);
   const n = a.length, m = b.length;
   if (!n) return [...b].reduce((s, c) => s + ic(c), 0);
   if (!m) return [...a].reduce((s, c) => s + ic(c), 0);
@@ -70,10 +70,10 @@ const editDist = (a, b, weak = 1) => {
 };
 
 /** تشابه كلمتين من صفرٍ إلى واحد. */
-export const sim = (a, b, weak = 1) => {
+export const sim = (a, b, weak = 1, alef = weak) => {
   if (a === b) return 1;
   const L = Math.max(a.length, b.length);
-  return L ? Math.max(0, 1 - editDist(a, b, weak) / L) : 1;
+  return L ? Math.max(0, 1 - editDist(a, b, weak, alef) / L) : 1;
 };
 
 /**
@@ -96,13 +96,13 @@ const glueCounts = (H) => {
 };
 const glueLetterNames = (H) => glueCounts(H).words;
 
-const simTo = (e, h, w = 1) => {
-  const s = sim(e, h, w);
-  return MUQATTAAT.has(e) ? Math.max(s, sim(spelled(e), h, w)) : s;
+const simTo = (e, h, w = 1, alef = w) => {
+  const s = sim(e, h, w, alef);
+  return MUQATTAAT.has(e) ? Math.max(s, sim(spelled(e), h, w, alef)) : s;
 };
 
 /** مستويات الصرامة: أدنى تشابهٍ تُقبل به الكلمة. «عادي» يسامح حرفًا متقاربًا (س/ص…) ولا يسامح حرفًا مختلفًا في كلمةٍ دون سبعة أحرف. */
-export const LEVELS = { strict: 1, normal: 0.85, fast: 0.85, lenient: 0.65 };
+export const LEVELS = { strict: 1, normal: 0.88, fast: 0.85, lenient: 0.65 };
 
 /**
  * كلمات مدًى من المصحف: سورة ومن آية إلى آية (من ١).
@@ -153,8 +153,11 @@ export const judge = (expected, heardText, { level = 'normal', final = false, so
   if (E.some((w) => MUQATTAAT.has(w))) { const g = glueCounts(H); H = g.words; HC = g.counts; }
   // تعرّف الجوال يكتب المدّ ألفًا في آخر الكلمة («عمّ» تُسمع «عمّا»): يُقبل منه. أما النموذج القرآني (solid) فيكتب
   // برسم المصحف، فالألف الزائدة عنده قراءةٌ مختلفة لا إملاء
-  const weak = level === 'fast' ? 0.45 : 1;   // «قراءة سريعة»: إثبات حرف المدّ وحذفه نصف خطأ
-  const sm = (e, h) => (!solid && h.length === e.length + 1 && h.endsWith('ا') && h.startsWith(e) ? 1 : simTo(e, h, weak));
+  const weak = level === 'fast' ? 0.45 : 1;
+  // الألف زيادةً أو نقصًا إملاءٌ شائع (الرحمان/الرحمن، إسماعيل/إسمعيل، هاذا/هذا): نصف خطأ إلا في «صارم»؛ أما الواو والياء فتغيّر الكلمة   // «قراءة سريعة»: إثبات حرف المدّ وحذفه نصف خطأ
+  // «للمتقين» تُسمع «المتقين»: لامُ الجرّ تندغم في لام التعريف فلا يكتبها السامع (للناس/الناس، للذين/الذين). إملاءٌ لا خطأ.
+  const lamlam = (e, h) => e.length > 3 && e.startsWith('لل') && h.startsWith('ال') && e.slice(2) === h.slice(2);
+  const sm = (e, h) => (lamlam(e, h) ? 1 : !solid && h.length === e.length + 1 && h.endsWith('ا') && h.startsWith(e) ? 1 : simTo(e, h, weak, level === 'strict' ? weak : Math.min(weak, 0.5)));
   const n = E.length, m = H.length;
   const status = new Array(n).fill('pending');
   const hend = new Array(n).fill(0);     // كم كلمةً خامًا من المسموع استُهلكت حتى هذه المتوقَّعة (لنقصّ المقروء من النص ونُبقي المؤشّر قريبًا)
