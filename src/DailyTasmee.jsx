@@ -287,11 +287,14 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
     if (r.log.length < 80) r.log.push({ t: Date.now() - r.startedAt, passed: idx });
     if (r.cursor >= r.words.length) finish(true);
   };
-  const confirmBad = () => { if (R.current.cursor >= 0 && bad >= 0) passWord(bad); };
+  // قال «قلتها صحيحة» (بزرٍّ أو صوت): نُريه الكلمة التي كنا ننتظرها ليتأكد بنفسه ثم تختفي — بطلبه هو لا من نفسها
+  const [claimed, setClaimed] = useState('');
+  const showClaimed = (i) => { setClaimed(R.current.words[i]?.raw || ''); setTimeout(() => setClaimed(''), 5000); };
+  const confirmBad = () => { if (R.current.cursor >= 0 && bad >= 0) { showClaimed(bad); passWord(bad); } };
   /** أمرٌ صوتيّ: «أظهر الآية/الكلمة» يكشف النص، و«قلتها صحيحة» تُمرّر الكلمة التي قيل فيها «أعد». */
   const runCmd = (kind) => {
     const r = R.current;
-    if (kind === 'ok') { if (r.lastBad >= 0) { const i = r.lastBad; passWord(i); r.base = r.cursor; } return; }
+    if (kind === 'ok') { if (r.lastBad >= 0) { const i = r.lastBad; showClaimed(i); passWord(i); r.base = r.cursor; } return; }
     hint(kind);
   };
 
@@ -673,6 +676,10 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
             <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 mb-3 text-xs text-amber-800 leading-5" data-testid="daily-slow">
               الرد يتأخّر. تأكد من الإنترنت، أو ارجع واختر «سريع».
             </div>
+          )}
+
+          {claimed && bad < 0 && (
+            <div className="bg-green-50 border border-green-200 rounded-xl p-2 mb-3 text-center text-sm text-green-800" data-testid="daily-claimed">الكلمة كانت: «{claimed}»، وأكملنا معك.</div>
           )}
 
           {bad >= 0 && (
