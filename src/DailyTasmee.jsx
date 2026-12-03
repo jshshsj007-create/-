@@ -268,7 +268,7 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
     if (r.lastBad === a.bad) { passWord(a.bad); return; }   // أعاد الكلمة وعلقت ثانيةً: عجزُ سماعٍ لا خطأ
     r.lastBad = a.bad;
     r.repeats += 1; setRepeats(r.repeats);
-    r.cursor = a.bad; setCursor(a.bad); setBad(a.bad); setReveal([]);
+    r.cursor = a.bad; setCursor(a.bad); setBad(a.bad); setReveal([]); setPeek('');
     // ما قاله الطالب بعد الخطأ قبل أن يسمع «أعد» لا يُحكم به: يعيد من الكلمة الخاطئة
     r.epoch += 1; r.queue = []; r.pending = []; r.lastReason = 'silence'; r.muted = true; r.seg?.flush(false);
     beep();
@@ -289,7 +289,9 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
   };
   // قال «قلتها صحيحة» (بزرٍّ أو صوت): نُريه الكلمة التي كنا ننتظرها ليتأكد بنفسه ثم تختفي — بطلبه هو لا من نفسها
   const [claimed, setClaimed] = useState('');
-  const showClaimed = (i) => { setClaimed(R.current.words[i]?.raw || ''); setTimeout(() => setClaimed(''), 5000); };
+  const [peek, setPeek] = useState('');                    // الكلمة التي طلب الطالب إظهارها: تُعرض داخل صندوق «أعد» نفسه بخطٍّ كبير
+  const showPeek = (w) => { setPeek(w || ''); setTimeout(() => setPeek(''), 10000); };
+  const showClaimed = (i) => { setClaimed(R.current.words[i]?.raw || ''); setTimeout(() => setClaimed(''), 8000); };
   const confirmBad = () => { if (R.current.cursor >= 0 && bad >= 0) { showClaimed(bad); passWord(bad); } };
   /** أمرٌ صوتيّ: «أظهر الآية/الكلمة» يكشف النص، و«قلتها صحيحة» تُمرّر الكلمة التي قيل فيها «أعد». */
   const runCmd = (kind) => {
@@ -419,7 +421,7 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
     if (r.lastBad === a.bad) { passWord(a.bad); r.base = r.cursor; return; }   // أعاد الكلمة وعلقت ثانيةً: عجزُ سماعٍ لا خطأ
     r.lastBad = a.bad;
     r.repeats += 1; setRepeats(r.repeats);
-    r.base = a.bad; r.cursor = a.bad; setCursor(a.bad); setBad(a.bad); setReveal([]);
+    r.base = a.bad; r.cursor = a.bad; setCursor(a.bad); setBad(a.bad); setReveal([]); setPeek('');
     // نوقف التعرّف ليُنسى ما قيل قبل الخطأ، ولئلا يسمع صوتَ الوكيل؛ ونستأنفه بعد النطق من الكلمة الخاطئة
     const old = r.rec; r.rec = null;
     try { old?.abort(); } catch { /* مغلق */ }
@@ -563,6 +565,7 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
     else if (kind === 'start') idx = Array.from({ length: Math.min(3, last - first + 1) }, (_, k) => first + k);
     else idx = Array.from({ length: last - first + 1 }, (_, k) => first + k);
     r.hints += 1; setHints(r.hints);
+    if (kind === 'word') showPeek(r.words[cur]?.raw);
     setReveal((old) => [...new Set([...old, ...idx])]);
   };
   const reset = () => { stopRec(); setPhase('pick'); setMsg(''); };
@@ -678,7 +681,7 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
             </div>
           )}
 
-          {claimed && bad < 0 && (
+          {claimed && (
             <div className="bg-green-50 border border-green-200 rounded-xl p-2 mb-3 text-center text-sm text-green-800" data-testid="daily-claimed">الكلمة كانت: «{claimed}»، وأكملنا معك.</div>
           )}
 
@@ -686,6 +689,7 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
             <div className="bg-red-50 border border-red-200 rounded-xl p-3 mb-3 text-center" data-testid="daily-repeat">
               <div className="text-red-700 font-extrabold text-lg flex items-center justify-center gap-2"><RotateCcw size={18} /> أعد</div>
               <div className="text-sm text-red-600 mt-1">أعد من الموضع الأحمر — أو قل «قلتها صحيحة»</div>
+              {peek && <div className="text-3xl font-extrabold text-red-700 my-2" data-testid="daily-peek">{peek}</div>}
               {practice && <div className="text-[11px] text-slate-500 mt-1" data-testid="daily-expected">(تجربة) المتوقع: «{words[bad]?.raw}» — قارنها بسطر «سمعتُ» تحت</div>}
               <div className="flex gap-2 justify-center mt-2">
                 <button data-testid="daily-show-word" onClick={() => hint('word')} className="text-xs border border-red-200 text-red-700 rounded-lg px-3 py-1.5">أظهر لي الكلمة</button>
