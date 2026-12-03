@@ -33,6 +33,13 @@ const stripCmd = (text) => {
   const out = []; let count = 0, kind = null;
   for (let i = 0; i < ws.length; i++) {
     const a = norm(ws[i]);
+    // «قلتها صحيحة» (أو «قلته صحيح» / «قلتها صح»): الطالب متأكد أن «أعد» ظلمته
+    if (a === 'قلتها' || a === 'قلته') {
+      let j = i;
+      const b = norm(ws[i + 1] || '');
+      if (b === 'صحيحه' || b === 'صحيح' || b === 'صح') j = i + 1;
+      count++; kind = 'ok'; i = j; continue;
+    }
     if (a === 'اظهر' || a === 'اظهري') {
       let j = i + 1;
       if (norm(ws[j] || '') === 'لي') j++;
@@ -226,7 +233,7 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
     if (r.rt.length >= 2 && r.rt.reduce((a, b) => a + b, 0) / r.rt.length > 1.3) setSlow(true);
     if (!r.active) return;
     const tc = stripCmd(text);
-    if (tc.count) hint(tc.kind);
+    if (tc.count) runCmd(tc.kind);
     text = tc.text;
     if (!text.trim()) return;
     setHeard(text.trim().split(/\s+/).slice(-24).join(' '));
@@ -281,6 +288,12 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
     if (r.cursor >= r.words.length) finish(true);
   };
   const confirmBad = () => { if (R.current.cursor >= 0 && bad >= 0) passWord(bad); };
+  /** أمرٌ صوتيّ: «أظهر الآية/الكلمة» يكشف النص، و«قلتها صحيحة» تُمرّر الكلمة التي قيل فيها «أعد». */
+  const runCmd = (kind) => {
+    const r = R.current;
+    if (kind === 'ok') { if (r.lastBad >= 0) { const i = r.lastBad; passWord(i); r.base = r.cursor; } return; }
+    hint(kind);
+  };
 
   /** يرسل مقطعًا ويعيد المحاولة مرةً إن ازدحمت الخدمة أو انقطع الاتصال لحظة، دون أن يعيد الطالبُ قراءته. */
   const runItem = async (item) => {
@@ -356,7 +369,7 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
     const r = R.current;
     if (!r.active) return;
     const tc = stripCmd(cands[0]);
-    if (tc.count > (r.cmdCount || 0)) { r.cmdCount = tc.count; hint(tc.kind); }
+    if (tc.count > (r.cmdCount || 0)) { r.cmdCount = tc.count; runCmd(tc.kind); }
     cands = cands.map((c) => stripCmd(c).text);
     if (!cands[0].trim()) return;
     const text = cands[0];
@@ -665,7 +678,7 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
           {bad >= 0 && (
             <div className="bg-red-50 border border-red-200 rounded-xl p-3 mb-3 text-center" data-testid="daily-repeat">
               <div className="text-red-700 font-extrabold text-lg flex items-center justify-center gap-2"><RotateCcw size={18} /> أعد</div>
-              <div className="text-sm text-red-600 mt-1">أعد من الموضع الأحمر</div>
+              <div className="text-sm text-red-600 mt-1">أعد من الموضع الأحمر — أو قل «قلتها صحيحة»</div>
               {practice && <div className="text-[11px] text-slate-500 mt-1" data-testid="daily-expected">(تجربة) المتوقع: «{words[bad]?.raw}» — قارنها بسطر «سمعتُ» تحت</div>}
               <div className="flex gap-2 justify-center mt-2">
                 <button data-testid="daily-show-word" onClick={() => hint('word')} className="text-xs border border-red-200 text-red-700 rounded-lg px-3 py-1.5">أظهر لي الكلمة</button>
