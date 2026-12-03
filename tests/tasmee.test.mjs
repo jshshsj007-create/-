@@ -340,6 +340,21 @@ test('مفردات القرآن: كلمةٌ قصيرة بُدّلت بقرآني
   } finally { setVocab(null); }
 });
 
+test('«ألم تَرَ»: المصحف يكتب المجزوم بلا حرف علّته والتعرّف يكتبه (ترى/تري) — إملاءٌ لا خطأ، حتى مع قاعدة الكلمة القصيرة (وقع في الفجر)', () => {
+  const V = new Set();
+  for (let i = 1; i <= quran.s.length; i++) words(i, 1, quran.s[i - 1].length).forEach((w) => V.add(w.w));
+  setVocab(V);
+  try {
+    const E = words(89, 1, 10);
+    const w = E.map((x) => x.w);
+    const i = w.indexOf('تر');
+    for (const h of ['تر', 'ترى', 'تري', 'ترا']) {
+      const t = [...w.slice(i - 6, i), h, ...w.slice(i + 1, i + 4)].join(' ');
+      assert.equal(advance(E, i - 6, t, { level: 'normal', final: false, solid: true, shortReal: true }).bad, -1, `سمع «${h}»`);
+    }
+  } finally { setVocab(null); }
+});
+
 test('البداية من منتصف السورة: يُعرف الموضع من أول كلماتٍ ثلاث', () => {
   const E = words(78, 1, 40);
   const at = (a) => E.findIndex((x) => x.ayah === a);

@@ -327,7 +327,11 @@ export const advance = (expected, cursor, heardText, opts = {}) => {
     // أما بدلُ حرفٍ في كلمةٍ بالطول نفسه (يعلمون/تعلمون) فهو ما يخطئ فيه الطالب فعلًا: «أعد».
     // قصيرةٌ سُمعت كلمةً قرآنيةً أخرى بالطول نفسه (لم/لن، من/عن، ما/لا) فهذا ما يخطئ فيه الطالب فعلًا: «أعد».
     // أما إن سُمع شكلٌ لا وجود له أو بطولٍ مختلف فهو التباسُ سماع: يُمرَّر.
-    const realWord = !!VOCAB && !!r.hw[i] && VOCAB.has(r.hw[i]) && Math.abs(r.hw[i].length - letters(i)) <= 1;
+    // إلا حرفَ العلّة الأخير: المصحف يكتب المجزوم والموقوف بلا علّته (لم تَرَ، يومَ يَأتِ، إذا يَسرِ، لم يَكُ) والتعرّف يكتبه بإملاء
+    // اليوم (ترى، يأتي، يسري)، وكلاهما قد يكون كلمةً قرآنيةً أخرى (ترى الجبال): إملاءٌ لا خطأ.
+    const weakEnd = (a, b) => b.length === a.length + 1 && b.startsWith(a) && 'ياو'.includes(b[b.length - 1]);
+    const realWord = !!VOCAB && !!r.hw[i] && VOCAB.has(r.hw[i]) && Math.abs(r.hw[i].length - letters(i)) <= 1
+      && !weakEnd(rest[i].w, r.hw[i]) && !weakEnd(r.hw[i], rest[i].w);
     if (st === 'wrong') return (letters(i) <= 3 && !fragment && (r.simv[i] ?? 0) >= 0.3 && !(opts.shortReal && realWord)) || ((r.simv[i] ?? 0) >= 0.5 && Math.abs((r.hw[i] || '').length - rest[i].w.length) >= 2);
     if (st === 'missing') return letters(i) <= 3;
     return false;
