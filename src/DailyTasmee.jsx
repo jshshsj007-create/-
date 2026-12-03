@@ -571,8 +571,8 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
   const reset = () => { stopRec(); setPhase('pick'); setMsg(''); };
 
   /** كلماتُ المدى كما تُعرض: ما قرأه صحيحًا واضح، وما بعده نقاط. لا يظهر الجواب إلا إذا ضغط الطالب «تلميح»: وإلا لم يكن تسميعًا. */
-  // التسميع من الحفظ: لا يظهر نصٌّ من نفسه (لا ما قرأه ولا ما بعده)، بل ما طلبه الطالب (زرّ أو قوله «أظهر الآية»)
-  const shown = (i) => reveal.includes(i);
+  // ما قرأه الطالب صحيحًا يظهر (أخضر) كما كان؛ وما لم يقرأه بعدُ أو أخطأ فيه لا يظهر إلا بطلبه (زرٌّ أو قوله «أظهر الآية/الكلمة»)
+  const shown = (i) => i < cursor || reveal.includes(i);
 
   const span = words.length - start;
   const pct = span > 0 ? Math.round(((cursor - start) / span) * 100) : 0;
