@@ -479,13 +479,17 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const begin = () => {
-    const E = auto ? wordsOf(quran, surah, 1, count) : wordsOf(quran, surah, from, to);
+  /** `over`: «السورة التالية» بنقرة (حفظهم يمتدّ عبر سور كثيرة، فلا يختار الطالب كل مرة): من أول السورة التالية كلّها. */
+  const begin = (over = null) => {
+    const S = over?.surah ?? surah, A = over ? false : auto;
+    const F = over ? 1 : from, T = over ? (quran?.s?.[S - 1]?.length || 0) : to;
+    if (over) { setSurah(S); setFrom(F); setTo(T); setAuto(false); }
+    const E = A ? wordsOf(quran, S, 1, quran?.s?.[S - 1]?.length || 0) : wordsOf(quran, S, F, T);
     if (!E.length) { setMsg('اختر مدًى صحيحًا من السورة.'); return; }
     const acc = useServer;
     if (!acc && !SR && !test?.makeRec) { setMsg('هذا المتصفح لا يدعم التعرّف على الكلام. جرّب Chrome على أندرويد، أو Safari على آيفون حديث.'); return; }
     const r = R.current;
-    Object.assign(r, { heardOnce: false, capFails: 0, words: E, base: 0, cursor: 0, repeats: 0, hints: 0, startedAt: Date.now(), level, practice, speak, surah, from, to, active: true, engine: acc ? 'accurate' : 'fast', fails: 0, doubts: new Set(), lastReason: 'silence', lastBad: -1, auto, located: !auto, start: 0, epoch: 0, queue: [], pending: [], muted: false, log: [], seen: { idx: -1, n: 0 } });
+    Object.assign(r, { heardOnce: false, capFails: 0, words: E, base: 0, cursor: 0, repeats: 0, hints: 0, startedAt: Date.now(), level, practice, speak, surah: S, from: F, to: T, active: true, engine: acc ? 'accurate' : 'fast', fails: 0, doubts: new Set(), lastReason: 'silence', lastBad: -1, auto: A, located: !A, start: 0, epoch: 0, queue: [], pending: [], muted: false, log: [], seen: { idx: -1, n: 0 } });
     setWords(E); setStart(0); setDoneWords(0); setCursor(0); setBad(-1); setReveal([]); setDoubtIdx([]); setHeard(''); setRepeats(0); setHints(0); setMsg('');
     // من نقرة الطالب: وحدها تُفتح فيها الصوتيات على الجوال، فنهيّئ النبرة والنطق هنا لا عند أول «أعد»
     try {
@@ -644,7 +648,7 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
           <label className="flex items-center gap-2 text-sm text-slate-600"><input data-testid="daily-practice" type="checkbox" checked={practice} onChange={(e) => setPractice(e.target.checked)} /> تجربة: بلا حفظ (لتعرف كيف يسمعك الجهاز)</label>
 
           {msg && <div className="text-red-600 text-sm">{msg}</div>}
-          <button data-testid="daily-start" disabled={asrOn === null} onClick={begin} className="w-full bg-brand-600 disabled:opacity-60 text-white font-bold rounded-xl py-3 flex items-center justify-center gap-2"><Mic size={18} /> ابدأ التسميع</button>
+          <button data-testid="daily-start" disabled={asrOn === null} onClick={() => begin()} className="w-full bg-brand-600 disabled:opacity-60 text-white font-bold rounded-xl py-3 flex items-center justify-center gap-2"><Mic size={18} /> ابدأ التسميع</button>
           <div className="text-[11px] text-slate-400 leading-5">
             يكشف الكلمة الناقصة والمبدَّلة والآية المتروكة. ولا يحكم على التجويد (المدود والغنة والمخارج)، فيبقى للشيخ. ولا يحفظ التطبيق صوتك، تُحفظ النتيجة فقط. {useServer ? 'وفي «دقيق» يُرسل مقطع الصوت عبر خادم الفريق إلى Google (Gemini) لتحويله إلى نصّ، ولا يُحفظ عندنا؛ وقد تستعمله Google بحسب خطتها المجانية. ولمن لا يريد ذلك «سريع».' : 'وفي «سريع» يحوّل متصفحُك الصوتَ إلى نصٍّ عبر خدمة التعرّف التي يستعملها جهازك.'}
           </div>
@@ -735,6 +739,7 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
             </div>
           )}
           <button onClick={reset} className="mt-4 bg-brand-600 text-white font-bold rounded-xl px-5 py-2.5 text-sm">تسميع جديد</button>
+          {surah < 114 && <button onClick={() => begin({ surah: surah + 1 })} data-testid="daily-next-surah" className="mt-4 mr-2 bg-green-600 text-white font-bold rounded-xl px-5 py-2.5 text-sm">أكمل: سورة {SURAHS[surah]}</button>}
           <button onClick={onBack} data-testid="daily-home" className="mt-4 mr-2 border border-slate-300 text-slate-700 font-bold rounded-xl px-5 py-2.5 text-sm">الرئيسية</button>
         </div>
       )}
