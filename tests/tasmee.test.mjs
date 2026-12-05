@@ -355,6 +355,25 @@ test('«ألم تَرَ»: المصحف يكتب المجزوم بلا حرف ع
   } finally { setVocab(null); }
 });
 
+test('«عادي»: كلماتٌ يكتبها المصحف بلا حرف علّتها يكتبها التعرّف بإملاء اليوم (المهتدي، الداعي، يكن، ترى) تُقبل، والألف المحذوف في كلمةٍ أخرى (قال/قل) خطأ', () => {
+  const E = words(2, 186, 186);
+  const w = E.map((x) => x.w);
+  const i = w.indexOf('الداع');
+  assert.ok(i >= 0);
+  const heard = w.slice(); heard[i] = 'الداعي';
+  assert.equal(advance(E, 0, heard.join(' '), { level: 'normal', final: true, solid: true }).bad, -1, 'الداع ← الداعي');
+  const K = words(8, 53, 53); const kw = K.map((x) => x.w); const j = kw.indexOf('يك');
+  kw[j] = 'يكن';
+  assert.equal(advance(K, 0, kw.join(' '), { level: 'normal', final: true, solid: true }).bad, -1, 'لم يكُ ← يكن');
+  const Q = words(2, 30, 30); const qw = Q.map((x) => x.w); const k = qw.indexOf('قال');
+  assert.ok(k >= 0);
+  qw[k] = 'قل';
+  const V = new Set();
+  for (let n = 1; n <= quran.s.length; n++) words(n, 1, quran.s[n - 1].length).forEach((x) => V.add(x.w));
+  setVocab(V);
+  try { assert.ok(advance(Q, 0, qw.join(' '), { level: 'normal', final: true, solid: true, shortReal: true }).bad >= 0, 'قال ← قل خطأ'); } finally { setVocab(null); }
+});
+
 test('البداية من منتصف السورة: يُعرف الموضع من أول كلماتٍ ثلاث', () => {
   const E = words(78, 1, 40);
   const at = (a) => E.findIndex((x) => x.ayah === a);
