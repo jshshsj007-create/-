@@ -110,6 +110,7 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
     try { r.rec?.abort(); } catch { /* مغلقٌ أصلًا */ }
     try { r.closeMic?.(); } catch { /* مغلق */ }
     try { r.ctx?.close?.(); } catch { /* مغلق */ }
+    try { r.wake?.release?.(); } catch { /* مغلق */ }
   }, []);
 
   useEffect(() => {
@@ -176,6 +177,8 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
     r.rec = null;
     try { r.closeMic?.(); } catch { /* مغلق */ }
     clearInterval(r.watch); clearInterval(r.watchSR);
+    try { r.wake?.release?.(); } catch { /* مغلق */ }
+    r.wake = null;
     r.closeMic = null; r.seg = null; r.queue = []; r.pending = []; r.muted = false;
     setBusy(false); setLvl(0);
   };
@@ -479,6 +482,25 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  /**
+   * منعُ قفل الشاشة أثناء التسميع: الجوال يُطفئ الشاشة بعد نحو دقيقةٍ بلا لمس فيوقف الميكروفون والصفحة (كان «يقفل بعد نصف وجه»).
+   * وتُعاد المحاولة كلما عادت الصفحة ظاهرة (يُلغي المتصفحُ الطلب عند إخفائها).
+   */
+  const keepAwake = async () => {
+    const r = R.current;
+    try {
+      if (!r.active || !navigator.wakeLock || document.hidden || r.wake) return;
+      r.wake = await navigator.wakeLock.request('screen');
+      r.wake.addEventListener?.('release', () => { if (R.current.wake === r.wake) R.current.wake = null; });
+    } catch { r.wake = null; /* غير مدعوم أو رُفض: يبقى التسميع بلا منع */ }
+  };
+  useEffect(() => {
+    const onVis = () => { if (!document.hidden && R.current.active) keepAwake(); };
+    document.addEventListener('visibilitychange', onVis);
+    return () => document.removeEventListener('visibilitychange', onVis);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   /** `over`: «السورة التالية» بنقرة (حفظهم يمتدّ عبر سور كثيرة، فلا يختار الطالب كل مرة): من أول السورة التالية كلّها. */
   const begin = (over = null) => {
     const S = over?.surah ?? surah, A = over ? false : auto;
@@ -501,6 +523,7 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
     if (acc) {
       if (!r.ctx) { setMsg('هذا المتصفح لا يدعم تسجيل الصوت.'); r.active = false; return; }
       setPhase('listen');
+      keepAwake();
       openMic(r.ctx, (blk) => { if (!r.muted) r.seg?.feed(blk); })
         .then((close) => {
           if (!r.active) { close(); return; }
@@ -524,6 +547,7 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
       return;
     }
     setPhase('listen');
+    keepAwake();
     r.fresh = true;
     startRec();
     // حارسٌ للتعرّف المعلَّق: لم يبدأ الاستماع خلال ٦ث، أو سكن ٢٥ث بلا أي حدث: نُعيد تشغيله من مكان المؤشّر
