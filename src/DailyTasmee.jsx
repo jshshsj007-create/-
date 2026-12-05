@@ -247,7 +247,7 @@ export default function DailyTasmee({ sessions = [], onSave, onBack, quranUrl = 
     r.unheard = 0;
     // ما قيل قبل القراءة (تعوّذ، بسملة) ليس منها: يُقصّ من أول النصّ ما دام المؤشّر لم يتقدّم بعد
     if (r.cursor === r.start) text = trimLead(r.words, r.cursor, text);
-    const a = advance(r.words, r.cursor, text, { level: r.level, final: false, solid, clipped: afterCut, shortReal: true });
+    const a = advance(r.words, r.cursor, text, { level: r.level, final: false, solid, clipped: afterCut, shortReal: true, edgeGap: 2 });
     (a.doubts || []).forEach((d) => r.doubts.add(d)); if (a.doubts?.length) setDoubtIdx([...r.doubts]);
     if (r.log.length < 80) r.log.push({ t: Date.now() - r.startedAt, mode: 'acc', solid, secs: Math.round(secs * 10) / 10, ms, heard: text, base: r.cursor, cursor: a.cursor, bad: a.bad, rt: Math.round((ms / (secs * 1000)) * 100) / 100 });
     const moved = a.cursor > r.cursor;

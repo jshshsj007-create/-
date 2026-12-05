@@ -180,15 +180,17 @@ export const judge = (expected, heardText, { level = 'normal', final = false, so
   const simv = new Array(n).fill(null);   // أفضل تشابهٍ حاذى الكلمة: يفرّق خطأً ظاهرًا من التباسِ سماع
   if (!n) return { status, simv, hend, ok: 0, firstBad: -1, done: true, reached: -1 };
 
+  // كلمةٌ تتكرّر في المصحف متتاليةً (خلق خلق) يدمجها السامع في واحدة: حذفُ إحداهما رخيص، وإلا لُصقت مع ما بعدها فبدت كلتاهما خطأً
+  const delc = E.map((w, k) => ((k > 0 && E[k - 1] === w) || (k + 1 < E.length && E[k + 1] === w) ? 0.15 : DEL));
   // dp[i][j]: أدنى كلفةٍ لمحاذاة أول i متوقَّعة بأول j مسموعة
   const dp = Array.from({ length: n + 1 }, () => new Float64Array(m + 1));
   const back = Array.from({ length: n + 1 }, () => new Uint8Array(m + 1));
-  for (let i = 1; i <= n; i++) { dp[i][0] = dp[i - 1][0] + DEL; back[i][0] = 2; }
+  for (let i = 1; i <= n; i++) { dp[i][0] = dp[i - 1][0] + delc[i - 1]; back[i][0] = 2; }
   for (let j = 1; j <= m; j++) { dp[0][j] = dp[0][j - 1] + INS_; back[0][j] = 3; }
   for (let i = 1; i <= n; i++) {
     for (let j = 1; j <= m; j++) {
       let best = dp[i - 1][j - 1] + subCost(sm(E[i - 1], H[j - 1]), SUBMAX), mv = 1;
-      if (dp[i - 1][j] + DEL < best) { best = dp[i - 1][j] + DEL; mv = 2; }
+      if (dp[i - 1][j] + delc[i - 1] < best) { best = dp[i - 1][j] + delc[i - 1]; mv = 2; }
       if (dp[i][j - 1] + INS_ < best) { best = dp[i][j - 1] + INS_; mv = 3; }
       if (j >= 2) {                       // السامع لصق كلمتين
         const c = dp[i - 1][j - 2] + subCost(sm(E[i - 1], H[j - 2] + H[j - 1]), SUBMAX) + MERGE;
@@ -293,11 +295,12 @@ export const advance = (expected, cursor, heardText, opts = {}) => {
    * كلماتٍ لم تُقرأ. نمرّر منها حتى أربعًا إن كان الكلام يتطابق بعدها صراحةً (كلمتان متتاليتان فأكثر وست أحرفٍ فأكثر)،
    * ونعدّها مواضعَ شكٍّ تُراجَع لا خطأً يُقال فيه «أعد» لمن قرأها. (بعد سكوتٍ من الطالب لا يُفعل: وقفتُه تدلّ أنه تركها.)
    */
-  if (opts.clipped && rest.length > 2) {
+  if ((opts.clipped || opts.edgeGap) && rest.length > 2) {
     const r0 = judge(rest, heardText, opts);
     if (r0.status[0] !== 'ok') {
       // `maxGap`: تعرّف الجوال يعيد التشغيل ويضيع ما قيل أثناءه (قد يبلغ عدّة كلمات)؛ ومن الخمسة فصاعدًا نشترط ثلاث مطابقاتٍ لا اثنتين
-      for (let g = 1; g <= (opts.maxGap || 4) && g < rest.length - 2; g++) {
+      const gmax = opts.clipped ? (opts.maxGap || 4) : opts.edgeGap;   // بعد سكوتٍ من الطالب: كلمتان فقط (آخر كلمةٍ أسقطها النموذج من المقطع السابق)
+      for (let g = 1; g <= gmax && g < rest.length - 2; g++) {
         const rg = judge(rest.slice(g), heardText, opts);
         const nH = norm(heardText).split(' ').filter(Boolean).length;
         // وذيلٌ من كلمةٍ واحدةٍ طويلةٍ تطابق موضعًا قريبًا يكفي كذلك
@@ -339,6 +342,8 @@ export const advance = (expected, cursor, heardText, opts = {}) => {
     const realWord = !!VOCAB && !!r.hw[i] && VOCAB.has(r.hw[i]) && Math.abs(r.hw[i].length - letters(i)) <= 1
       && !weakEnd(rest[i].w, r.hw[i]) && !weakEnd(r.hw[i], rest[i].w);
     if (st === 'wrong') return (letters(i) <= 3 && !fragment && (r.simv[i] ?? 0) >= 0.3 && !(opts.shortReal && realWord)) || ((r.simv[i] ?? 0) >= 0.5 && Math.abs((r.hw[i] || '').length - rest[i].w.length) >= 2);
+    // كلمةٌ تتكرّر في المصحف متتاليةً (خلق خلق، ... بين آيتين) يدمجها السامع في واحدة: ما سُمع صحيحٌ كله
+    if (st === 'missing' && ((i > 0 && rest[i].w === rest[i - 1].w && r.status[i - 1] === 'ok') || (i + 1 < rest.length && rest[i].w === rest[i + 1].w && r.status[i + 1] === 'ok'))) return true;
     if (st === 'missing') return letters(i) <= 3;
     return false;
   };
@@ -438,6 +443,8 @@ export const locateStart = (expected, heardText, minRun = 3) => {
  */
 export const looksLikeNoise = (expected, cursor, heardText) => {
   const H = norm(heardText).split(' ').filter(Boolean);
+  // هلوسةٌ من حروفٍ مفردة («ن ن ن ن ن»): ليست كلامًا
+  if (H.length >= 3 && H.filter((x) => x.length <= 1).length >= H.length * 0.7) return true;
   if (H.length > 2) return false;
   if (!H.length) return true;
   const E = expected.slice(cursor, cursor + 5).map((x) => (typeof x === 'string' ? x : x.w));

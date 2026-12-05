@@ -374,6 +374,22 @@ test('«عادي»: كلماتٌ يكتبها المصحف بلا حرف علّ�
   try { assert.ok(advance(Q, 0, qw.join(' '), { level: 'normal', final: true, solid: true, shortReal: true }).bad >= 0, 'قال ← قل خطأ'); } finally { setVocab(null); }
 });
 
+test('«عادي» على حدود المقاطع: آخر كلمةٍ أسقطها النموذج من المقطع السابق (كلمتان) لا «أعد»، وثلاثٌ خطأ؛ وكلمةٌ مكرّرةٌ في المصحف دمجها السامع؛ وهلوسة حروفٍ مفردة ليست كلامًا', () => {
+  const E = words(2, 1, 12);
+  const w = E.map((x) => x.w);
+  const heard = (from, n) => w.slice(from, from + n).join(' ');
+  const o = { level: 'normal', final: false, solid: true, edgeGap: 2 };
+  assert.equal(advance(E, 5, heard(7, 8), o).bad, -1, 'كلمتان ضاعتا من آخر المقطع السابق');
+  assert.ok(advance(E, 5, heard(9, 8), o).bad >= 0, 'ثلاث كلماتٍ ضاعت: يُقال «أعد»');
+  assert.ok(advance(E, 5, heard(7, 8), { ...o, edgeGap: 0 }).bad >= 0, 'بلا السماح: «أعد»');
+  const F = words(96, 1, 2);   // الذي خلق / خلق الإنسان
+  const fw = F.map((x) => x.w);
+  const merged = fw.filter((x, i) => !(x === 'خلق' && fw[i - 1] === 'خلق'));
+  assert.equal(advance(F, 0, merged.join(' '), { level: 'normal', final: true, solid: true }).bad, -1, 'خلق خلق ← خلق');
+  assert.equal(looksLikeNoise(E, 0, 'ن ن ن ن ن ن'), true);
+  assert.equal(looksLikeNoise(E, 0, 'الم ذلك الكتاب'), false);
+});
+
 test('البداية من منتصف السورة: يُعرف الموضع من أول كلماتٍ ثلاث', () => {
   const E = words(78, 1, 40);
   const at = (a) => E.findIndex((x) => x.ayah === a);
