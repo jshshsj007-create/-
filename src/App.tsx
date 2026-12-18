@@ -2052,6 +2052,15 @@ export default function App() {
     revRef.current = Number(rev) || 0;
     baseRef.current = clone(serverData);
     setData(migrate(clone(serverData)));
+    /**
+     * صلاحياتُ من هو داخلٌ تتحدّث مع كل سحب: كانت تُقرأ مرةً عند الدخول وحدها، فمن عدّل له المدير يومًا أو صلاحيةً
+     * ما يطلع له شيءٌ حتى يخرج ويدخل (وقع: مسجّل حضورٍ أُسند له يومٌ فلم يظهر له البرنامج).
+     */
+    const name = String(sess.current?.username || '').toLowerCase();
+    if (name) {
+      const me = (serverData?.users || []).find((u) => (u.username || '').toLowerCase() === name);
+      if (me) setCurrentUser((old) => (old && JSON.stringify(old) === JSON.stringify(me) ? old : me));
+    }
   }, []);
 
   /**
